@@ -15,7 +15,8 @@
 ## Verification and release status
 
 - Settings page integration is present.
-- **Build currently fails** on unresolved merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`; these are outside the investigation-settings files.
+- **Build passes:** `npm run build` completes successfully after resolving merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`.
+- Vite starts successfully, and both affected modules transform with HTTP 200.
 - SQL tests and migration deployment have not been verified here. Staging and production deployment are pending.
 
-The earlier claims that all TypeScript errors were resolved and that the feature was ready for staging were not supported by the current checkout's build result. See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the detailed verification and deployment checklist.
+SQL tests and staging/production deployment remain unverified. See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the detailed verification and deployment checklist.

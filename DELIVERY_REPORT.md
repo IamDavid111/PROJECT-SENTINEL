@@ -2,7 +2,7 @@
 
 **Implementation commits:** November 17, 2026
 **Report corrected:** November 19, 2026
-**Status:** Implementation is committed and integrated. Build verification and deployment are pending.
+**Status:** Implementation is committed and integrated. Source build and Vite startup are verified; database deployment is pending.
 
 ## Scope delivered
 
@@ -29,14 +29,16 @@ Across these two commits, 15 unique paths were touched; one path (the standalone
 ## Verification
 
 - **Settings integration:** Present in `src/features/settings/SettingsPage.tsx`.
-- **Current build:** `npm run build` does not pass in this checkout. TypeScript reports unresolved merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`. These files are outside this investigation-settings change.
+- **Build:** `npm run build` passes after resolving the merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`.
+- **Vite startup:** The dev server starts, and both affected modules return HTTP 200 from Vite's transform endpoint.
 - **Tests:** `supabase/tests/investigation_schema.sql` is present, but was not run for this report correction. The standalone TypeScript service test is not present after the follow-up commit.
 - **Database/deployment:** No migration execution or staging/production deployment was verified. Do not treat the feature as production-ready on the basis of the earlier reports.
 
 ## Deployment checklist
 
-- [ ] Resolve the merge-conflict markers blocking the application build.
-- [ ] Run the build and relevant SQL tests successfully.
+- [x] Resolve the merge-conflict markers blocking the application build.
+- [x] Run the TypeScript/Vite build successfully.
+- [ ] Run the relevant SQL tests.
 - [ ] Apply migrations in staging and verify the resulting schema and RLS behavior.
 - [ ] Complete an end-to-end check of team assignment, deadline settings, and verifier display.
 - [ ] Deploy only after the above checks pass.

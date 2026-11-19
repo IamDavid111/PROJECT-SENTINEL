@@ -49,7 +49,6 @@ export interface SafetyPolicyDraft {
 const frequencies = new Set<SafetyPolicyFrequency>(['every_login', 'first_login', 'interval_days', 'weekly'])
 const SAFETY_POLICY_REQUEST_TIMEOUT_MS = 12_000
 
-<<<<<<< HEAD
 interface SafetyPolicyRpcError {
   code?: string
   message?: string
@@ -77,6 +76,9 @@ function logSafetyPolicyFailure(operation: string, error: SafetyPolicyRpcError |
 }
 
 function verificationErrorMessage(error: SafetyPolicyRpcError): string {
+  if (error.code === '42501' && error.message?.toLowerCase().includes('active organization membership')) {
+    return 'Your active organization membership could not be verified. Ask your administrator to check your profile and organization membership.'
+  }
   switch (error.code) {
     case 'PGRST202':
     case '42883':
@@ -109,12 +111,13 @@ function acknowledgementErrorMessage(error: SafetyPolicyRpcError): string {
       return 'Your sign-in session could not be verified. Sign out and sign in again.'
     default:
       return 'We could not save your acknowledgement. Please retry.'
-=======
+  }
+}
+
 class SafetyPolicyVerificationError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'SafetyPolicyVerificationError'
->>>>>>> b723469ffd2d5f721d0865f0a9e5d43cb5661c0a
   }
 }
 
@@ -133,32 +136,6 @@ async function withSafetyPolicyTimeout<T>(request: PromiseLike<T>): Promise<T> {
   } finally {
     window.clearTimeout(timeoutId)
   }
-}
-
-function verificationError(error: { code?: string; message?: string }): SafetyPolicyVerificationError {
-  if (error.code === 'PGRST202' || error.code === '42883' || error.code === '42P01') {
-    return new SafetyPolicyVerificationError(
-      'Safety Policy verification is unavailable because the required database function or schema is missing. Contact your administrator to apply the Safety Policy database migrations.',
-    )
-  }
-  if (error.code === '42501' && error.message?.toLowerCase().includes('active organization membership')) {
-    return new SafetyPolicyVerificationError(
-      'Your active organization membership could not be verified. Ask your administrator to check your profile and organization membership.',
-    )
-  }
-  if (error.code === '42501') {
-    return new SafetyPolicyVerificationError(
-      'Your account does not have permission to verify the company Safety Policy. Contact your administrator.',
-    )
-  }
-  if (error.code === '28000' || error.code === 'PGRST301') {
-    return new SafetyPolicyVerificationError(
-      'Your authenticated session could not be verified. Sign out and sign in again, then retry.',
-    )
-  }
-  return new SafetyPolicyVerificationError(
-    `The database could not verify your company Safety Policy${error.code ? ` (${error.code})` : ''}. Please retry or contact your administrator.`,
-  )
 }
 
 function objectValue(value: unknown): Record<string, unknown> {
@@ -206,23 +183,15 @@ export async function getSafetyPolicyStatus(client: SupabaseClient): Promise<Saf
   try {
     response = await withSafetyPolicyTimeout(client.rpc('get_safety_policy_status'))
   } catch (caught) {
-<<<<<<< HEAD
     logSafetyPolicyFailure('Status request', caught instanceof Error ? caught : new Error('Unknown request failure'))
-    if (caught instanceof Error && caught.message.includes('longer than expected')) throw caught
-    throw new Error('We could not verify your company safety policy. Check your connection and retry.')
-  }
-  const { data, error } = response
-  if (error) {
-    logSafetyPolicyFailure('Status RPC', error)
-    throw new Error(verificationErrorMessage(error))
-  }
-=======
     if (caught instanceof SafetyPolicyVerificationError) throw caught
     throw new SafetyPolicyVerificationError('A network error interrupted Safety Policy verification. Check your connection and retry.')
   }
   const { data, error } = response
-  if (error) throw verificationError(error)
->>>>>>> b723469ffd2d5f721d0865f0a9e5d43cb5661c0a
+  if (error) {
+    logSafetyPolicyFailure('Status RPC', error)
+    throw new SafetyPolicyVerificationError(verificationErrorMessage(error))
+  }
 
   try {
     const result = objectValue(data)
@@ -259,18 +228,13 @@ export async function getSafetyPolicyStatus(client: SupabaseClient): Promise<Saf
       },
     }
   } catch (caught) {
-<<<<<<< HEAD
     logSafetyPolicyFailure(
       'Status response validation',
       caught instanceof Error ? caught : new Error('Invalid response'),
     )
-    throw new Error('The Safety Policy service returned an invalid response. Contact your administrator.')
-=======
-    if (caught instanceof SafetyPolicyVerificationError) throw caught
     throw new SafetyPolicyVerificationError(
       'The Safety Policy service returned an incomplete or invalid response. Contact your administrator.',
     )
->>>>>>> b723469ffd2d5f721d0865f0a9e5d43cb5661c0a
   }
 }
 
@@ -280,12 +244,12 @@ export async function acknowledgeSafetyPolicy(client: SupabaseClient): Promise<v
     response = await withSafetyPolicyTimeout(client.rpc('acknowledge_safety_policy'))
   } catch (caught) {
     logSafetyPolicyFailure('Acknowledgement request', caught instanceof Error ? caught : new Error('Unknown request failure'))
-    if (caught instanceof Error && caught.message.includes('longer than expected')) throw caught
-    throw new Error('We could not save your acknowledgement. Please retry.')
+    if (caught instanceof SafetyPolicyVerificationError) throw caught
+    throw new SafetyPolicyVerificationError('A network error interrupted your acknowledgement. Check your connection and retry.')
   }
   if (response.error) {
     logSafetyPolicyFailure('Acknowledgement RPC', response.error)
-    throw new Error(acknowledgementErrorMessage(response.error))
+    throw new SafetyPolicyVerificationError(acknowledgementErrorMessage(response.error))
   }
   try {
     const result = objectValue(response.data)
@@ -295,7 +259,7 @@ export async function acknowledgeSafetyPolicy(client: SupabaseClient): Promise<v
       'Acknowledgement response validation',
       caught instanceof Error ? caught : new Error('Invalid response'),
     )
-    throw new Error('The database did not confirm your Safety Policy acknowledgement. Please retry.')
+    throw new SafetyPolicyVerificationError('The database did not confirm your Safety Policy acknowledgement. Please retry.')
   }
 }
 
