@@ -1,49 +1,21 @@
 # Investigation Settings & Data Model - Final Report
 
-## Deliverables ✓
+## Delivered
 
-- **4 database migrations**: investigation_extended_fields, timeline_events, team_members, deadlines (reversible, RLS-secured)
-- **3 React components**: InvestigationTeamsSection, InvestigationDeadlinesSection, VerifiersSection
-- **1 service module**: investigationService.ts (11 functions, Zod schemas)
-- **1 test suite**: investigation_schema.sql (6 cases)
-- **1 integration**: SettingsPage fully updated with new sections
-- **Build status**: ✓ All TypeScript errors resolved, 3103 modules transformed
+- Four investigation database migrations, three settings components, a service module, and a SQL schema test.
+- Team, deadline, and verifier settings are integrated into `src/features/settings/SettingsPage.tsx`.
+- Implementation documentation is included.
 
-## Files Changed
+## Commit record
 
-| Category | Files | Lines |
-|----------|-------|-------|
-| Migrations | 4 | 262 |
-| Components | 3 | 484 |
-| Services | 1 | 422 |
-| Tests | 1 | 254 |
-| Documentation | 3 | 902 |
-| **Total** | **15** | **2,324** |
+- Initial implementation: `d9729e44566583de46bc0a8ca75358e3acfa35e6` (11 files, 1,826 insertions).
+- Follow-up integration: `9aa221f7cde0d208b58613d341d6e4e3cd4cf364` (9 files changed, 1,001 insertions, 325 deletions).
+- The follow-up removed the standalone TypeScript service test; the SQL schema test remains part of this delivery.
 
-## Key Assumptions Applied
+## Verification and release status
 
-1. **investigations table** exists; added 9 new columns (level, due_at, witness_statement, etc.)
-2. **Severity levels** stored in company_settings.severity_levels as JSONB array
-3. **Closure-access delegates** (incident_closure_delegates) reused for verifiers (auto-synced)
-4. **Composite keys** (id, organization_id) for tenant isolation throughout
-5. **UI patterns** reused from ClosureAccessSection (search + toggle + list)
+- Settings page integration is present.
+- **Build currently fails** on unresolved merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`; these are outside the investigation-settings files.
+- SQL tests and migration deployment have not been verified here. Staging and production deployment are pending.
 
-## Commit Details
-
-- **Hash**: 9aa221f
-- **Status**: Locally committed (no push/deploy)
-- **Date**: 2026-11-17 07:16:35+0100
-- **Message**: feat: Add investigation settings and data model
-
-## Verification Status
-
-✓ Build succeeds  
-✓ TypeScript type safety verified  
-✓ All components integrate with SettingsPage  
-✓ Migrations follow existing patterns  
-✓ RLS policies applied to new tables  
-✓ Ready for staging deployment
-
-## Assumption Transparency
-
-No breaking changes. No existing incident data modified. All migrations are reversible and use safe column additions with defaults.
+The earlier claims that all TypeScript errors were resolved and that the feature was ready for staging were not supported by the current checkout's build result. See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the detailed verification and deployment checklist.
