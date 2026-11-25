@@ -1,22 +1,23 @@
-# Investigation Settings & Data Model - Final Report
+# Project Sentinel - Final Report
 
 ## Delivered
 
-- Four investigation database migrations, three settings components, a service module, and a SQL schema test.
-- Team, deadline, and verifier settings are integrated into `src/features/settings/SettingsPage.tsx`.
-- Implementation documentation is included.
+- Four investigation database migrations, three settings components, the investigation service module, and a SQL schema test.
+- Team, deadline, and verifier settings integrated into `src/features/settings/SettingsPage.tsx`.
+- Investigation implementation documentation.
 
-## Commit record
+## Verification
 
-- Initial implementation: `d9729e44566583de46bc0a8ca75358e3acfa35e6` (11 files, 1,826 insertions).
-- Follow-up integration: `9aa221f7cde0d208b58613d341d6e4e3cd4cf364` (9 files changed, 1,001 insertions, 325 deletions).
-- The follow-up removed the standalone TypeScript service test; the SQL schema test remains part of this delivery.
+- The application build was verified with `npm run build`.
+- Safety-policy verification and acknowledgement include structured errors, user-facing messages, timeout handling, and response validation.
+- Workspace initialization loads profile, membership, organization, and custom-role permissions with explicit error handling.
+- SQL tests, migration deployment, and staging/production workflows remain unverified.
 
-## Verification and release status
+## Deployment checks remaining
 
-- Settings page integration is present.
-- **Build passes:** `npm run build` completes successfully after resolving merge-conflict markers in `src/features/safety-policy/safetyPolicyService.ts` and `src/features/workspace/ProtectedApp.tsx`.
-- Vite starts successfully, and both affected modules transform with HTTP 200.
-- SQL tests and migration deployment have not been verified here. Staging and production deployment are pending.
+1. Run the SQL schema tests.
+2. Apply the migrations in staging and verify the resulting schema and RLS behavior.
+3. End-to-end test team assignment, deadline settings, and verifier display.
+4. Deploy only after the staging checks pass.
 
-SQL tests and staging/production deployment remain unverified. See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the detailed verification and deployment checklist.
+See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the delivery details and checklist.

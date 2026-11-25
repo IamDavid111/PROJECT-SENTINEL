@@ -82,7 +82,7 @@ function verificationErrorMessage(error: SafetyPolicyRpcError): string {
   switch (error.code) {
     case 'PGRST202':
     case '42883':
-      return 'Safety Policy verification is unavailable because its database function is missing. Contact your administrator.'
+      return 'Safety Policy verification is unavailable because the required database function is missing. Contact your administrator to apply the Safety Policy database migrations.'
     case '42P01':
     case '42703':
       return 'Safety Policy verification is unavailable because its database configuration is incomplete. Contact your administrator.'
@@ -119,6 +119,10 @@ class SafetyPolicyVerificationError extends Error {
     super(message)
     this.name = 'SafetyPolicyVerificationError'
   }
+}
+
+function verificationError(error: SafetyPolicyRpcError): SafetyPolicyVerificationError {
+  return new SafetyPolicyVerificationError(verificationErrorMessage(error))
 }
 
 async function withSafetyPolicyTimeout<T>(request: PromiseLike<T>): Promise<T> {
@@ -190,7 +194,7 @@ export async function getSafetyPolicyStatus(client: SupabaseClient): Promise<Saf
   const { data, error } = response
   if (error) {
     logSafetyPolicyFailure('Status RPC', error)
-    throw new SafetyPolicyVerificationError(verificationErrorMessage(error))
+    throw verificationError(error)
   }
 
   try {
@@ -232,6 +236,7 @@ export async function getSafetyPolicyStatus(client: SupabaseClient): Promise<Saf
       'Status response validation',
       caught instanceof Error ? caught : new Error('Invalid response'),
     )
+    if (caught instanceof SafetyPolicyVerificationError) throw caught
     throw new SafetyPolicyVerificationError(
       'The Safety Policy service returned an incomplete or invalid response. Contact your administrator.',
     )

@@ -273,17 +273,27 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       }
       if (profile?.full_name) setProfileName(profile.full_name)
       if (profile?.organization_id) {
-        const { data: membership, error: membershipError } = await supabase
-          .from('memberships')
-          .select('role')
-          .eq('user_id', session.user.id)
-          .eq('organization_id', profile.organization_id)
-          .maybeSingle()
+        const [
+          { data: membership, error: membershipError },
+          { data: organization, error: organizationError },
+        ] = await Promise.all([
+          supabase.from('memberships').select('role').eq('user_id', session.user.id).eq('organization_id', profile.organization_id).maybeSingle(),
+          supabase.from('organizations').select('company_name').eq('id', profile.organization_id).maybeSingle(),
+        ])
         if (!active) return
         if (membershipError) {
           console.error('Failed to load the authenticated user membership.', {
             code: membershipError.code,
             message: membershipError.message,
+          })
+          setError('Your organization access could not be loaded. Please retry or contact your administrator.')
+          setLoading(false)
+          return
+        }
+        if (organizationError) {
+          console.error('Failed to load the authenticated user organization.', {
+            code: organizationError.code,
+            message: organizationError.message,
           })
           setError('Your organization access could not be loaded. Please retry or contact your administrator.')
           setLoading(false)
@@ -295,9 +305,25 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         }
         const membershipRole = String(membership.role)
         setOrganizationId(profile.organization_id)
+        if (organization?.company_name) setOrganizationName(organization.company_name)
         setRole(membershipRole)
         if (membershipRole === 'Super Administrator') {
           setCustomRolePermissions(null)
+        } else if (!USER_MANAGEMENT_BACKEND_TO_ROLE[membershipRole]) {
+          const { data: customRole, error: customRoleError } = await supabase.from('custom_roles').select('permissions').eq('organization_id', profile.organization_id).eq('name', membershipRole).eq('is_active', true).maybeSingle()
+          if (!active) return
+          if (customRoleError) {
+            console.error('Failed to load the authenticated user role permissions.', {
+              code: customRoleError.code,
+              message: customRoleError.message,
+            })
+            setError('Your role permissions could not be loaded. Please retry or contact your administrator.')
+            setLoading(false)
+            return
+          }
+          setCustomRolePermissions(Array.isArray(customRole?.permissions) ? customRole.permissions as string[] : [])
+        } else {
+          setCustomRolePermissions([])
         }
         setProfileLoadedForUser(session.user.id)
         await verifySafetyPolicy(session.user.id)
@@ -320,7 +346,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         policyVerificationUserId.current = ''
       }
     }
-  }, [session.user.id, verifySafetyPolicy])
+  }, [session.user.email, session.user.id, verifySafetyPolicy])
 
   useEffect(() => {
     if (!organizationId || profileLoadedForUser !== session.user.id) return
