@@ -160,7 +160,26 @@ select extensions.throws_ok(
   'direct status updates cannot bypass compulsory investigation fields or report evidence'
 );
 
-select public.save_investigation_record(
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, false)',
+    current_setting('test.investigation_record_id'),
+    '{}'::jsonb::text,
+    jsonb_build_object(
+      'investigation_summary', repeat('x', 10001),
+      'findings_summary', null,
+      'conclusions', null,
+      'recommendations_summary', null,
+      'practical_actions', null,
+      'learning_from_incident', null
+    )::text
+  ),
+  'P0001',
+  'Investigation report fields must be 10,000 characters or fewer',
+  'server rejects oversized report text'
+);
+
+select public.save_investigation_record_with_report(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
     'immediate_causes', 'A required cause',
@@ -169,7 +188,51 @@ select public.save_investigation_record(
     'report_evidence_id', current_setting('test.investigation_report_id'),
     'attachment_ids', '[]'::jsonb
   ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
   false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,investigation_summary}',
+  'Work area and equipment were reviewed.',
+  'investigation scope is saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,findings_summary}',
+  'The inspection interval missed the developing fault.',
+  'findings are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,conclusions}',
+  'The inspection control was not effective.',
+  'conclusions are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,recommendations_summary}',
+  'Review inspection frequency.',
+  'recommendations are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,practical_actions}',
+  'Add a documented mid-shift equipment check.',
+  'practical actions are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,learning_from_incident}',
+  'Verify controls are effective between scheduled inspections.',
+  'learning from incident is saved and returned'
 );
 select extensions.is(
   public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
@@ -243,6 +306,37 @@ select extensions.throws_ok(
   'server rejects unsupported report file types'
 );
 
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', ' ',
+      'root_cause_method', '5_whys',
+      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text,
+    jsonb_build_object(
+      'investigation_summary', 'Should roll back',
+      'findings_summary', 'Overwrite',
+      'conclusions', 'Overwrite',
+      'recommendations_summary', 'Overwrite',
+      'practical_actions', 'Overwrite',
+      'learning_from_incident', 'Overwrite'
+    )::text
+  ),
+  'P0001',
+  'Immediate causes are required',
+  'report fields roll back if closing fails'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,investigation_summary}',
+  'Work area and equipment were reviewed.',
+  'failed close does not partially update the report'
+);
+
 select public.save_investigation_record(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
@@ -253,6 +347,41 @@ select public.save_investigation_record(
     'attachment_ids', '[]'::jsonb
   ),
   true
+);
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', ' ',
+      'root_cause_method', '5_whys',
+      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text,
+    jsonb_build_object(
+      'investigation_summary', 'Should roll back',
+      'findings_summary', 'Overwrite',
+      'conclusions', 'Overwrite',
+      'recommendations_summary', 'Overwrite',
+      'practical_actions', 'Overwrite',
+      'learning_from_incident', 'Overwrite'
+    )::text
+  ),
+  'P0001',
+  'This investigation is already closed',
+  'closed investigation report fields cannot be changed through the report RPC'
+);
+with updated as (
+  update public.investigations
+  set investigation_summary = 'Unauthorized overwrite'
+  where id = current_setting('test.investigation_record_id')::uuid
+  returning 1
+)
+select extensions.is(
+  (select count(*)::integer from updated),
+  0,
+  'RLS prevents direct edits to a closed investigation'
 );
 reset role;
 select extensions.is(
@@ -277,6 +406,12 @@ select extensions.is(
      and status = 'investigated'),
   1,
   'closing notifies the reporter through the existing private status link'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,learning_from_incident}',
+  'Verify controls are effective between scheduled inspections.',
+  'report fields remain readable after closing the investigation'
 );
 select extensions.is(
   (select due_at - created_at from public.investigations

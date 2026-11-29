@@ -34,6 +34,9 @@ const investigationDetailSchema = z.object({
     investigation_summary: z.string().nullable(),
     findings_summary: z.string().nullable(),
     conclusions: z.string().nullable(),
+    recommendations_summary: z.string().nullable(),
+    practical_actions: z.string().nullable(),
+    learning_from_incident: z.string().nullable(),
     witness_statement: z.string().nullable(),
     immediate_causes: z.string().nullable(),
     root_cause_method: z.string().nullable(),
@@ -244,6 +247,9 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
   const [investigationSummary, setInvestigationSummary] = useState('')
   const [findingsSummary, setFindingsSummary] = useState('')
   const [conclusions, setConclusions] = useState('')
+  const [recommendationsSummary, setRecommendationsSummary] = useState('')
+  const [practicalActions, setPracticalActions] = useState('')
+  const [learningFromIncident, setLearningFromIncident] = useState('')
   const [witnessStatement, setWitnessStatement] = useState('')
   const [immediateCauses, setImmediateCauses] = useState('')
   const [method, setMethod] = useState<RootCauseMethod | ''>('')
@@ -263,6 +269,9 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     setInvestigationSummary(record.investigation_summary || '')
     setFindingsSummary(record.findings_summary || '')
     setConclusions(record.conclusions || '')
+    setRecommendationsSummary(record.recommendations_summary || '')
+    setPracticalActions(record.practical_actions || '')
+    setLearningFromIncident(record.learning_from_incident || '')
     setWitnessStatement(record.witness_statement || '')
     setImmediateCauses(record.immediate_causes || '')
     setContributingFactors(record.contributing_factors || '')
@@ -393,22 +402,20 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
       attachment_ids: attachmentIds,
     }
     try {
-      const { error } = await client.rpc('save_investigation_record', {
+      const { error } = await client.rpc('save_investigation_record_with_report', {
         target_investigation_id: investigationId,
         p_record: record,
+        p_report: {
+          investigation_summary: investigationSummary,
+          findings_summary: findingsSummary,
+          conclusions,
+          recommendations_summary: recommendationsSummary,
+          practical_actions: practicalActions,
+          learning_from_incident: learningFromIncident,
+        },
         close_investigation: close,
       })
       if (error) throw new Error(error.message)
-      const { error: reportError } = await client
-        .from('investigations')
-        .update({
-          investigation_summary: investigationSummary.trim() || null,
-          findings_summary: findingsSummary.trim() || null,
-          conclusions: conclusions.trim() || null,
-        })
-        .eq('id', investigationId)
-        .eq('organization_id', detail.data.investigation.organization_id)
-      if (reportError) throw new Error(reportError.message)
       const refreshed = await client.rpc('get_investigation_record', { target_investigation_id: investigationId })
       if (refreshed.error) throw new Error(refreshed.error.message)
       const saved = investigationDetailSchema.parse(refreshed.data)
@@ -548,6 +555,15 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             </Field>
             <Field label="Conclusions">
               <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Incident recommendations">
+              <Textarea value={recommendationsSummary} onChange={(event) => setRecommendationsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Practical actions">
+              <Textarea value={practicalActions} onChange={(event) => setPracticalActions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Learning from Incident">
+              <Textarea value={learningFromIncident} onChange={(event) => setLearningFromIncident(event.target.value)} rows={4} maxLength={10000} />
             </Field>
           </Card>
 

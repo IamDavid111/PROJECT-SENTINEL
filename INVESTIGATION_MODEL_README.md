@@ -294,6 +294,10 @@ The record can be saved before completion. Closing requires immediate causes, a 
 
 Client validation and root cause generation are covered by `src/features/incidents/investigationRecordValidation.test.ts`. Server validation, method persistence/reload, report type enforcement, and separation from incident closure are covered by `supabase/tests/investigation_record_workflow.sql`.
 
+Migration `202611300001_investigation_report_template.sql` exposes the original scope, findings, and conclusions in the investigation detail response. Migration `202611300002_investigation_report_fields.sql` adds incident recommendations, practical actions, and Learning from Incident. All six report values are saved with the investigation record in one transaction, returned when reopened, and limited to 10,000 characters. Completed investigations cannot be edited through the dialog or direct authenticated table updates.
+
+The report workflow regression test also verifies report values survive a save/reopen, a failed close does not partially save changed report values, and closed reports remain readable and read-only.
+
 ## Action Close-Out, Verification, and Reopening
 
 Migration `202611180008_incident_verification_reopen.sql` requires resolution details and a valid uploaded photo or document before an action can be resolved. When the investigation is complete and all linked actions are resolved, the incident moves to `pending_verification` and closure-access delegates and Super Administrators receive in-app notifications.
