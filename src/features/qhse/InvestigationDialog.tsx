@@ -15,6 +15,13 @@ import {
   type RootCauseBreakdown,
   type RootCauseMethod,
 } from '../incidents/investigationRecordValidation'
+import { getSafetyPolicyStatus } from '../safety-policy/safetyPolicyService'
+import {
+  downloadPolicyObjectiveDocument,
+  getPolicyObjectivesCapabilities,
+  listPolicyObjectives,
+  type PolicyObjectiveRecord,
+} from '../safety-policy/policyObjectivesService'
 
 const investigationDetailSchema = z.object({
   investigation: z.object({
@@ -24,6 +31,9 @@ const investigationDetailSchema = z.object({
     level: z.string().nullable(),
     status: z.string(),
     due_at: z.iso.datetime({ offset: true }).nullable(),
+    investigation_summary: z.string().nullable(),
+    findings_summary: z.string().nullable(),
+    conclusions: z.string().nullable(),
     witness_statement: z.string().nullable(),
     immediate_causes: z.string().nullable(),
     root_cause_method: z.string().nullable(),
@@ -214,8 +224,26 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     },
   })
   const incidentId = detail.data?.investigation.incident_id || null
+  const policies = useQuery({
+    queryKey: ['investigation-policies', detail.data?.investigation.organization_id || 'pending'],
+    enabled: Boolean(detail.data?.investigation.organization_id),
+    queryFn: async () => {
+      const organizationId = detail.data!.investigation.organization_id
+      const [status, capabilities] = await Promise.all([
+        getSafetyPolicyStatus(client),
+        getPolicyObjectivesCapabilities(client, organizationId),
+      ])
+      const records = capabilities.canView
+        ? await listPolicyObjectives(client, organizationId, 'policy')
+        : []
+      return { status, records }
+    },
+  })
   const evidence = useIncidentEvidence(client, incidentId)
   const uploadEvidence = useUploadInvestigationEvidence(client)
+  const [investigationSummary, setInvestigationSummary] = useState('')
+  const [findingsSummary, setFindingsSummary] = useState('')
+  const [conclusions, setConclusions] = useState('')
   const [witnessStatement, setWitnessStatement] = useState('')
   const [immediateCauses, setImmediateCauses] = useState('')
   const [method, setMethod] = useState<RootCauseMethod | ''>('')
@@ -232,6 +260,9 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     if (!detail.data || initialized.current) return
     const record = detail.data.investigation
     const savedMethod = record.root_cause_method as RootCauseMethod | null
+    setInvestigationSummary(record.investigation_summary || '')
+    setFindingsSummary(record.findings_summary || '')
+    setConclusions(record.conclusions || '')
     setWitnessStatement(record.witness_statement || '')
     setImmediateCauses(record.immediate_causes || '')
     setContributingFactors(record.contributing_factors || '')
@@ -328,6 +359,21 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     }
   }
 
+  const downloadPolicyDocument = async (record: PolicyObjectiveRecord) => {
+    setFormError('')
+    try {
+      const result = await downloadPolicyObjectiveDocument(client, record)
+      const url = URL.createObjectURL(result.blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = result.filename
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to download the policy document.')
+    }
+  }
+
   const save = async (close: boolean) => {
     if (!detail.data || !canEdit) return
     if (close && closeError) {
@@ -347,13 +393,25 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
       attachment_ids: attachmentIds,
     }
     try {
-      const { data, error } = await client.rpc('save_investigation_record', {
+      const { error } = await client.rpc('save_investigation_record', {
         target_investigation_id: investigationId,
         p_record: record,
         close_investigation: close,
       })
       if (error) throw new Error(error.message)
-      const saved = investigationDetailSchema.parse(data)
+      const { error: reportError } = await client
+        .from('investigations')
+        .update({
+          investigation_summary: investigationSummary.trim() || null,
+          findings_summary: findingsSummary.trim() || null,
+          conclusions: conclusions.trim() || null,
+        })
+        .eq('id', investigationId)
+        .eq('organization_id', detail.data.investigation.organization_id)
+      if (reportError) throw new Error(reportError.message)
+      const refreshed = await client.rpc('get_investigation_record', { target_investigation_id: investigationId })
+      if (refreshed.error) throw new Error(refreshed.error.message)
+      const saved = investigationDetailSchema.parse(refreshed.data)
       queryClient.setQueryData(['investigation-detail', investigationId], saved)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['investigation-register'] }),
@@ -423,6 +481,43 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
           </Card>
 
           <Card className="grid gap-3 p-4 shadow-none">
+            <h3 className="font-semibold text-foreground">Investigation policies and procedures</h3>
+            {policies.isPending ? (
+              <Skeleton className="h-16" />
+            ) : policies.isError ? (
+              <Alert tone="danger">{policies.error.message}</Alert>
+            ) : (
+              <div className="grid gap-3">
+                {policies.data.status.active && policies.data.status.policy ? (
+                  <div className="grid gap-1">
+                    <p className="text-sm font-medium text-foreground">{policies.data.status.policy.title}</p>
+                    <p className="whitespace-pre-wrap text-sm text-muted">{policies.data.status.policy.text}</p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">No organization safety policy is currently published.</p>
+                )}
+                {policies.data.records.length ? (
+                  policies.data.records.map((record) => (
+                    <div key={record.id} className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground">{record.title}</p>
+                        {record.description && <p className="mt-1 text-sm text-muted">{record.description}</p>}
+                      </div>
+                      {record.document_path && record.document_name && (
+                        <Button variant="outline" size="sm" onClick={() => void downloadPolicyDocument(record)}>
+                          Download procedure
+                        </Button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted">No organization-specific investigation procedures are configured.</p>
+                )}
+              </div>
+            )}
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-foreground">Assigned team and deadline</h3>
               {detail.data.investigation.due_at && <Badge tone="warning">Due {formatTime(detail.data.investigation.due_at)}</Badge>}
@@ -438,6 +533,22 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 <time className="text-xs text-muted">{formatTime(event.created_at)}</time>
               </div>
             )) : <p className="text-sm text-muted">No activity recorded.</p>}
+          </Card>
+
+          <Card className="grid gap-4 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Investigation report</h3>
+              <p className="text-sm text-muted">Record the investigation scope and evidence-based findings using the organization’s guidance.</p>
+            </div>
+            <Field label="Investigation scope and summary">
+              <Textarea value={investigationSummary} onChange={(event) => setInvestigationSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Findings summary">
+              <Textarea value={findingsSummary} onChange={(event) => setFindingsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Conclusions">
+              <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
           </Card>
 
           <Field label="Witness statement (optional)">
