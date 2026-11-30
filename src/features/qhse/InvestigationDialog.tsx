@@ -546,6 +546,22 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             )) : <p className="text-sm text-muted">No activity recorded.</p>}
           </Card>
 
+          <Card className="grid gap-4 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Investigation report</h3>
+              <p className="text-sm text-muted">Record the investigation scope and evidence-based findings using the organization’s guidance.</p>
+            </div>
+            <Field label="Investigation scope and summary">
+              <Textarea value={investigationSummary} onChange={(event) => setInvestigationSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Findings summary">
+              <Textarea value={findingsSummary} onChange={(event) => setFindingsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Conclusions">
+              <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+          </Card>
+
           <Field label="Witness statement (optional)">
             <Textarea value={witnessStatement} onChange={(event) => setWitnessStatement(event.target.value)} rows={4} maxLength={10000} />
           </Field>
@@ -565,7 +581,6 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 <option value="5_whys">5 Whys</option>
                 <option value="fishbone">Fishbone</option>
                 <option value="fault_tree">Fault Tree</option>
-                <option value="event_tree">Event Tree</option>
               </select>
             </Field>
             {currentBreakdown?.method === '5_whys' && (
@@ -667,7 +682,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             )}
           </Card>
 
-          <Field label="Contributing management and system failures (optional)">
+          <Field label="Contributing management and system factors (optional)">
             <Textarea value={contributingFactors} onChange={(event) => setContributingFactors(event.target.value)} rows={4} maxLength={10000} />
           </Field>
 
@@ -704,22 +719,6 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             </div>
             <Field label="Lessons learned">
               <Textarea value={learningFromIncident} onChange={(event) => setLearningFromIncident(event.target.value)} rows={5} maxLength={10000} />
-            </Field>
-          </Card>
-
-          <Card className="grid gap-4 p-4 shadow-none">
-            <div>
-              <h3 className="font-semibold text-foreground">Investigation report</h3>
-              <p className="text-sm text-muted">Record the investigation scope and evidence-based findings using the organization’s guidance.</p>
-            </div>
-            <Field label="Investigation scope and summary">
-              <Textarea value={investigationSummary} onChange={(event) => setInvestigationSummary(event.target.value)} rows={4} maxLength={10000} />
-            </Field>
-            <Field label="Findings summary">
-              <Textarea value={findingsSummary} onChange={(event) => setFindingsSummary(event.target.value)} rows={4} maxLength={10000} />
-            </Field>
-            <Field label="Conclusions">
-              <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />
             </Field>
           </Card>
           </fieldset>

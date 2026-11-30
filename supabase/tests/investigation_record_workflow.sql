@@ -8,7 +8,8 @@ values
   ('d3000000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'investigation-record-team@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
   ('d3000000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'investigation-record-resolver@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
   ('d3000000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'investigation-record-verifier@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
-  ('d3000000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'investigation-record-handler@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now());
+  ('d3000000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'investigation-record-handler@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
+  ('d3000000-0000-4000-8000-000000000006', 'authenticated', 'authenticated', 'investigation-record-outsider@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now());
 
 select set_config('app.super_admin_initialization', 'on', true);
 insert into public.organizations(id, company_code, company_name, industry, company_size, country, state, contact_email, contact_phone, original_super_admin_id)
@@ -101,6 +102,50 @@ begin
 end;
 $$;
 
+select set_config('request.jwt.claim.sub', 'd3000000-0000-4000-8000-000000000006', true);
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-4000-8000-000000000006","role":"authenticated"}', true);
+select extensions.throws_ok(
+  format(
+    'select public.get_investigation_record(%L::uuid)',
+    current_setting('test.investigation_record_id')
+  ),
+  '42501',
+  'Not authorized to view this investigation',
+  'an unrelated user cannot read an investigation'
+);
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, false)',
+    current_setting('test.investigation_record_id'),
+    '{}'::jsonb::text,
+    jsonb_build_object(
+      'investigation_summary', null,
+      'findings_summary', null,
+      'conclusions', null,
+      'incident_analysis', null,
+      'recommendations_summary', null,
+      'practical_actions', null,
+      'learning_from_incident', null
+    )::text
+  ),
+  '42501',
+  'Not authorized to update this investigation',
+  'an unrelated user cannot update an investigation'
+);
+with updated as (
+  update public.investigations
+  set investigation_summary = 'Unauthorized overwrite'
+  where id = current_setting('test.investigation_record_id')::uuid
+  returning 1
+)
+select extensions.is(
+  (select count(*)::integer from updated),
+  0,
+  'row-level security prevents an unrelated user from directly editing an investigation'
+);
+
+select set_config('request.jwt.claim.sub', 'd3000000-0000-4000-8000-000000000001', true);
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select public.set_incident_closure_delegate('d3000000-0000-4000-8000-000000000003', true);
 select public.set_incident_closure_delegate('d3000000-0000-4000-8000-000000000004', true);
 
@@ -249,6 +294,38 @@ select extensions.is(
   '5 Whys breakdown reloads with its final answer as the root cause'
 );
 
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', ' ',
+      'root_cause_method', '5_whys',
+      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text,
+    jsonb_build_object(
+      'investigation_summary', 'Should roll back',
+      'findings_summary', 'Overwrite',
+      'conclusions', 'Overwrite',
+      'incident_analysis', 'Overwrite',
+      'recommendations_summary', 'Overwrite',
+      'practical_actions', 'Overwrite',
+      'learning_from_incident', 'Overwrite'
+    )::text
+  ),
+  'P0001',
+  'Immediate causes are required',
+  'report fields roll back if closing fails'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,investigation_summary}',
+  'Work area and equipment were reviewed.',
+  'failed close does not partially update the report'
+);
+
 select public.save_investigation_record(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
@@ -314,38 +391,6 @@ select extensions.throws_ok(
   'server rejects unsupported report file types'
 );
 
-select extensions.throws_ok(
-  format(
-    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
-    current_setting('test.investigation_record_id'),
-    jsonb_build_object(
-      'immediate_causes', ' ',
-      'root_cause_method', '5_whys',
-      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
-      'report_evidence_id', current_setting('test.investigation_report_id'),
-      'attachment_ids', '[]'::jsonb
-    )::text,
-    jsonb_build_object(
-      'investigation_summary', 'Should roll back',
-      'findings_summary', 'Overwrite',
-      'conclusions', 'Overwrite',
-      'incident_analysis', 'Overwrite',
-      'recommendations_summary', 'Overwrite',
-      'practical_actions', 'Overwrite',
-      'learning_from_incident', 'Overwrite'
-    )::text
-  ),
-  'P0001',
-  'Immediate causes are required',
-  'report fields roll back if closing fails'
-);
-select extensions.is(
-  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
-    #>> '{investigation,investigation_summary}',
-  'Work area and equipment were reviewed.',
-  'failed close does not partially update the report'
-);
-
 select public.save_investigation_record(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
@@ -362,14 +407,14 @@ select extensions.throws_ok(
     'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
     current_setting('test.investigation_record_id'),
     jsonb_build_object(
-      'immediate_causes', ' ',
+      'immediate_causes', 'A required cause',
       'root_cause_method', '5_whys',
       'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
       'report_evidence_id', current_setting('test.investigation_report_id'),
       'attachment_ids', '[]'::jsonb
     )::text,
     jsonb_build_object(
-      'investigation_summary', 'Should roll back',
+      'investigation_summary', 'Should not overwrite',
       'findings_summary', 'Overwrite',
       'conclusions', 'Overwrite',
       'incident_analysis', 'Overwrite',
@@ -391,7 +436,7 @@ with updated as (
 select extensions.is(
   (select count(*)::integer from updated),
   0,
-  'RLS prevents direct edits to a closed investigation'
+  'row-level security prevents direct edits to a closed investigation'
 );
 reset role;
 select extensions.is(

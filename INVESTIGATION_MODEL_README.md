@@ -294,10 +294,6 @@ The record can be saved before completion. Closing requires immediate causes, a 
 
 Client validation and root cause generation are covered by `src/features/incidents/investigationRecordValidation.test.ts`. Server validation, method persistence/reload, report type enforcement, and separation from incident closure are covered by `supabase/tests/investigation_record_workflow.sql`.
 
-Migration `202611300001_investigation_report_template.sql` exposes the original scope, findings, and conclusions in the investigation detail response. Migration `202611300002_investigation_report_fields.sql` adds incident recommendations, practical actions, and Learning from Incident. All six report values are saved with the investigation record in one transaction, returned when reopened, and limited to 10,000 characters. Completed investigations cannot be edited through the dialog or direct authenticated table updates.
-
-The report workflow regression test also verifies report values survive a save/reopen, a failed close does not partially save changed report values, and closed reports remain readable and read-only.
-
 ## Action Close-Out, Verification, and Reopening
 
 Migration `202611180008_incident_verification_reopen.sql` requires resolution details and a valid uploaded photo or document before an action can be resolved. When the investigation is complete and all linked actions are resolved, the incident moves to `pending_verification` and closure-access delegates and Super Administrators receive in-app notifications.
@@ -334,3 +330,9 @@ The targeted SQL regression suite in `supabase/tests/investigation_record_workfl
 - `supabase/tests/investigation_schema.sql`
 
 **Total**: 10 files
+
+## Investigation Report Fields
+
+Migrations `202611300001_investigation_report_template.sql`, `202611300002_investigation_report_fields.sql`, and `202611300003_investigation_analysis_recommendations_lfi.sql` add the report fields and read/save APIs. The investigation dialog saves investigation data and report text together through `save_investigation_record_with_report`; the RPC checks the investigator's permissions, enforces the 10,000-character limit, and rolls back all report changes if saving or closing fails.
+
+Incident analysis/evaluation, recommendations, optional practical actions, and Learning from Incident (LFI) are independent fields. The SQL workflow test verifies they survive reload and remain inaccessible or read-only outside existing permissions. Apply and verify these migrations in local Supabase and staging before production; see `DELIVERY_REPORT.md` for the manual test checklist.

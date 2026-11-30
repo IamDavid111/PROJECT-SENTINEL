@@ -1,48 +1,44 @@
-# Project Sentinel - Investigation Delivery Report
+# Project Sentinel - Delivery Report
 
-**Status**: Report workflow implemented; database deployment and live manual verification pending
+**Status**: Investigation report workflow restored and integrated locally; live deployment and signed-in UI testing remain pending.
 
-## Changes delivered
+## Scope delivered
 
-- Added investigation report fields for recommendations, practical actions, and learning from the incident.
-- Added a migration that returns and saves all six report fields, with server-side authorization and length validation.
-- Report saving and investigation progress/closure now run in one database transaction.
-- Closed investigations are read-only through both the dialog and direct authenticated table updates.
-- Added SQL regression coverage for report persistence/reload, maximum length, failed-close rollback, and closed-report read access.
+- Four database migrations for investigation fields, timeline events, team assignments, and deadline settings.
+- Three settings components: `InvestigationTeamsSection`, `InvestigationDeadlinesSection`, and `VerifiersSection`.
+- Investigation service utilities for team members, deadlines, and timeline events.
+- SQL schema coverage in `supabase/tests/investigation_schema.sql`.
+- Integration of the settings sections in `src/features/settings/SettingsPage.tsx`.
+- Investigation implementation documentation.
+- Investigation report fields for incident analysis, practical recommendations/actions, and Learning from Incident (LFI).
+- An atomic, authorization-checked save RPC for investigation records and report fields.
+- SQL regression coverage for report persistence/reload, failed-close rollback, field length limits, and unauthorized access.
 
-## Verification status
+## Verification
 
-- `npm run build`: passed; Vite reported the existing large-chunk advisory.
-- `npm run lint`: passed with existing warnings; none point to the changed investigation dialog.
-- Staging migrations: applied successfully after confirmation. The staging migration history now matches the repository, and the six report columns plus both RPCs were verified.
-- The investigation SQL file completed through the staging database query API and reported a 54-test plan. The standard `supabase test db --linked` runner could not start the tests because its login role lacks `USAGE` on the `extensions` schema.
-- Local Supabase startup was attempted, but Docker could not resolve `public.ecr.aws` while pulling images.
-- Manual browser verification and production deployment remain pending.
+- Run `npm run build` to verify the frontend.
+- Run `npx supabase test db supabase/tests/investigation_record_workflow.sql` against a freshly migrated local Supabase database.
+- Do not push migrations to the linked project until its target is confirmed to be a staging project and the dry run has been reviewed.
 
-To unblock the standard pgTAP runner, run it with a database role that has `USAGE` on `extensions`, or grant that privilege temporarily to the exact test-runner role and revoke it afterward. Do not grant the schema to `PUBLIC`. To restore local testing, configure Docker Desktop DNS/HTTPS proxy access to `public.ecr.aws:443`, then retry `npx supabase start`.
+## Local database checks
 
-## Migration and staging deployment
+Use a local Supabase stack; resetting it deletes data in that local database:
 
-The new migration is `supabase/migrations/202611300002_investigation_report_fields.sql`. It follows `202611300001_investigation_report_template.sql`. Staging had a migration-history mismatch, so the reviewed catch-up applied 39 migrations (including both report migrations) with `--include-all`; no production database was changed.
+```powershell
+npx supabase start
+npx supabase db reset --local
+npx supabase test db supabase/tests/investigation_record_workflow.sql --local
+```
 
-For another environment, first review `npx supabase migration list --linked` and `npx supabase db push --dry-run --linked`. If the preview reports an out-of-order migration, stop and review the full `--include-all` plan before applying it. For local testing, start Docker Desktop and run `npx supabase start`, followed by `npx supabase migration up --local` and `npx supabase test db supabase/tests/investigation_record_workflow.sql`.
+## Manual investigation test
 
-Before production promotion, review and apply the exact migration set through the normal production change process.
+1. Apply migrations `202611300001` through `202611300003` to a staging project, after confirming the selected project and reviewing `npx supabase db push --dry-run`.
+2. Sign in as an investigator assigned to the incident severity and open an investigation.
+3. Enter data-gathering details, immediate causes, and a root-cause analysis; add the required PDF/Word report.
+4. Enter and save Incident Analysis / Evaluation.
+5. Enter Practical Recommendations and optional Practical Actions.
+6. Enter Learning from Incident lessons.
+7. Select **Save progress**, close and reopen the investigation, and verify every field and attachment persists.
+8. Sign in as an unrelated organization user and verify the investigation is not visible or editable. A verifier may view the investigation but must not be able to edit it.
 
-## Manual test instructions
-
-Run these checks in the deployed staging app with an authorized investigation team member and a separate unauthorized account:
-
-1. Open the incident register and choose an open incident with an investigation.
-2. Open the investigation dialog and confirm the organization Safety Policy is displayed.
-3. Confirm configured policy records are listed. For a record with a procedure document, download it as an authorized user; verify an unauthorized user cannot view or download it.
-4. Enter unique test text in investigation scope, findings, conclusions, incident recommendations, practical actions, and Learning from Incident.
-5. Select **Save progress**, close the dialog, reopen the investigation, and verify all six values persisted.
-6. Confirm the form rejects report text over 10,000 characters, then verify the invalid save does not alter the stored report.
-7. Complete the required investigation fields, attach a valid PDF or Word report, and select **Close investigation**.
-8. Reopen the completed investigation and verify every report value and attachment remains readable, all editing and upload controls are disabled, and **Save progress** / **Close investigation** are unavailable.
-9. Verify an attempted authenticated update through the client/API cannot change a completed investigation.
-
-## Outstanding deployment dependency
-
-The local Supabase database must be running to execute the SQL suite. Until the migration is applied and these staging checks pass, the new fields will not be available in a deployed database. No hosted database changes have been made.
+Run the same end-to-end checks in staging before production deployment. Live migrations and signed-in browser testing have not been run from this workspace.
