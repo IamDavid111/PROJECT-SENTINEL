@@ -9,12 +9,15 @@ import { useIncidentEvidence, useUploadInvestigationEvidence } from '../incident
 import {
   fishboneHeadings,
   investigationCloseError,
+  maxEventTreeNodes,
   reportFileError,
   rootCauseSummary,
   type FaultTreeCause,
+  type EventTreeNode,
   type RootCauseBreakdown,
   type RootCauseMethod,
 } from '../incidents/investigationRecordValidation'
+import { EventTreeAnalysis } from './EventTreeAnalysis'
 import { getSafetyPolicyStatus } from '../safety-policy/safetyPolicyService'
 import {
   downloadPolicyObjectiveDocument,
@@ -94,6 +97,7 @@ function emptyFaultCause(): FaultTreeCause {
 function emptyBreakdown(method: RootCauseMethod): RootCauseBreakdown {
   if (method === '5_whys') return { method, answers: [] }
   if (method === 'fishbone') return { method, categories: emptyCategories() }
+  if (method === 'event_tree') return { method, initiating_event: '', root: null, narrative: '' }
   return { method, top_event: '', gate: 'OR', causes: [] }
 }
 
@@ -133,6 +137,48 @@ function readBreakdown(method: string | null, input: unknown): RootCauseBreakdow
     const causes = value.causes.map(parseNode)
     if (causes.some((cause) => cause === null)) return null
     return { method, top_event: value.top_event, gate: value.gate, causes: causes as FaultTreeCause[] }
+  }
+  if (method === 'event_tree' && typeof value.initiating_event === 'string'
+    && value.initiating_event.length <= 2000 && typeof value.narrative === 'string'
+    && value.narrative.length <= 10000 && ('root' in value)) {
+    let nodeCount = 0
+    const nodeIds = new Set<string>()
+    const parseNode = (inputNode: unknown): EventTreeNode | null => {
+      if (!inputNode || typeof inputNode !== 'object' || Array.isArray(inputNode)) return null
+      nodeCount += 1
+      if (nodeCount > maxEventTreeNodes) return null
+      const item = inputNode as Record<string, unknown>
+      if (typeof item.id !== 'string' || typeof item.barrier_name !== 'string'
+        || typeof item.barrier_description !== 'string' || !item.id.trim()
+        || item.id.length > 200 || nodeIds.has(item.id) || item.barrier_name.length > 200
+        || item.barrier_description.length > 10000) return null
+      nodeIds.add(item.id)
+      const parseBranch = (inputBranch: unknown) => {
+        if (!inputBranch || typeof inputBranch !== 'object' || Array.isArray(inputBranch)) return null
+        const branch = inputBranch as Record<string, unknown>
+        if (typeof branch.response !== 'string' || branch.response.length > 10000
+          || typeof branch.outcome !== 'string' || branch.outcome.length > 10000) return null
+        let next: EventTreeNode | null = null
+        if (branch.next !== null) {
+          next = parseNode(branch.next)
+          if (!next) return null
+        }
+        return { response: branch.response, outcome: branch.outcome, next }
+      }
+      const success = parseBranch(item.success)
+      const failure = parseBranch(item.failure)
+      if (!success || !failure) return null
+      return {
+        id: item.id,
+        barrier_name: item.barrier_name,
+        barrier_description: item.barrier_description,
+        success,
+        failure,
+      }
+    }
+    const root = value.root === null ? null : parseNode(value.root)
+    if (value.root !== null && !root) return null
+    return { method, initiating_event: value.initiating_event, root, narrative: value.narrative }
   }
   return null
 }
@@ -581,6 +627,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 <option value="5_whys">5 Whys</option>
                 <option value="fishbone">Fishbone</option>
                 <option value="fault_tree">Fault Tree</option>
+                <option value="event_tree">Event Tree</option>
               </select>
             </Field>
             {currentBreakdown?.method === '5_whys' && (
@@ -673,9 +720,15 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 })}>Add cause</Button>
               </div>
             )}
+            {currentBreakdown?.method === 'event_tree' && (
+              <EventTreeAnalysis
+                breakdown={currentBreakdown}
+                onChange={setBreakdown}
+              />
+            )}
             {currentBreakdown && (
               <p className="text-sm text-muted">
-                Root cause: {(() => {
+                {currentBreakdown.method === 'event_tree' ? 'Event Tree outcomes' : 'Root cause'}: {(() => {
                   try { return rootCauseSummary(currentBreakdown) } catch { return 'Complete the analysis to determine the root cause.' }
                 })()}
               </p>

@@ -290,9 +290,17 @@ Targeted coverage for both submission paths, role/team visibility, overdue state
 
 Migration `202611180006_investigation_record_workflow.sql` adds the team-facing investigation dialog, private record read/save RPCs, and links report files and optional attachments to existing incident-evidence records. Report documents are limited to PDF or Word files; anonymous evidence continues through the existing sanitized `incident-evidence` workflow and does not use or alter the separate anonymous evidence bucket.
 
-The record can be saved before completion. Closing requires immediate causes, a valid 5 Whys, Fishbone, or Fault Tree analysis with at least one root cause, and a valid investigation report. The RPC sets the investigation to `completed`, records `closed_at` and a timeline event, and relies on the existing private reporter-status notification trigger to emit `investigated`; it does not change the incident status.
+The record can be saved before completion. Closing requires immediate causes, a valid 5 Whys, Fishbone, Fault Tree, or Event Tree analysis with at least one root cause or terminal outcome, and a valid investigation report. Event Tree stores the initiating event, barrier branches, terminal outcomes, and notes in the existing `root_cause_breakdown` JSONB field; no new data column is required. Migration `202611300004_event_tree_analysis.sql` updates server-side validation and the save/close allow-lists. The RPC sets the investigation to `completed`, records `closed_at` and a timeline event, and relies on the existing private reporter-status notification trigger to emit `investigated`; it does not change the incident status.
 
 Client validation and root cause generation are covered by `src/features/incidents/investigationRecordValidation.test.ts`. Server validation, method persistence/reload, report type enforcement, and separation from incident closure are covered by `supabase/tests/investigation_record_workflow.sql`.
+
+Manual Event Tree verification:
+1. Open an editable investigation and select **Event Tree** from the root-cause method list.
+2. Enter an initiating event and barrier name/function. Add distinct success and failure responses; leave a branch terminal with an outcome or continue it to another barrier.
+3. Confirm the visualization shows every initiating-event-to-outcome path and that the outcome summary lists the terminal outcomes.
+4. Save progress, close and reopen the dialog, and confirm the nested branches, text, method, and diagram reload.
+5. Leave a terminal outcome blank and save progress; confirm progress is retained but closing is rejected. Complete every branch, attach a valid report, provide immediate causes, and close.
+6. Confirm the investigation is completed and its timeline is updated without changing the incident status. Repeat a save/reload check with 5 Whys, Fishbone, and Fault Tree.
 
 ## Action Close-Out, Verification, and Reopening
 

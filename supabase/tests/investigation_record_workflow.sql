@@ -374,6 +374,122 @@ select extensions.is(
   'Fault Tree breakdown reloads with marked bottom-level causes as root cause'
 );
 
+select set_config('test.event_tree_breakdown', jsonb_build_object(
+  'method', 'event_tree',
+  'initiating_event', 'Loss of electrical power',
+  'narrative', 'Assume the backup supply is available.',
+  'root', jsonb_build_object(
+    'id', 'barrier-detection',
+    'barrier_name', 'Gas detection',
+    'barrier_description', 'Detects a flammable gas release.',
+    'success', jsonb_build_object(
+      'response', 'Alarm activates.',
+      'outcome', '',
+      'next', jsonb_build_object(
+        'id', 'barrier-isolation',
+        'barrier_name', 'Automatic isolation',
+        'barrier_description', 'Stops the gas supply.',
+        'success', jsonb_build_object(
+          'response', 'Valve closes.', 'outcome', 'Release is isolated.', 'next', null
+        ),
+        'failure', jsonb_build_object(
+          'response', 'Valve remains open.', 'outcome', 'Release continues.', 'next', null
+        )
+      )
+    ),
+    'failure', jsonb_build_object(
+      'response', 'Alarm does not activate.',
+      'outcome', 'Release remains undetected.',
+      'next', null
+    )
+  )
+)::text, true);
+
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record(%L::uuid, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', 'A required cause',
+      'root_cause_method', 'event_tree',
+      'root_cause_breakdown', jsonb_set(
+        current_setting('test.event_tree_breakdown')::jsonb,
+        '{root,success,next,failure,outcome}',
+        '""'::jsonb
+      ),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text
+  ),
+  'P0001',
+  'Complete the root cause analysis and mark at least one root cause',
+  'server rejects closing an Event Tree with an incomplete terminal branch'
+);
+
+select public.save_investigation_record_with_report(
+  current_setting('test.investigation_record_id')::uuid,
+  jsonb_build_object(
+    'immediate_causes', 'A required cause',
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', jsonb_set(
+      current_setting('test.event_tree_breakdown')::jsonb,
+      '{root,success,next,failure,outcome}',
+      '""'::jsonb
+    ),
+    'report_evidence_id', current_setting('test.investigation_report_id'),
+    'attachment_ids', '[]'::jsonb
+  ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
+  false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_cause_method}',
+  'event_tree',
+  'incomplete Event Tree progress can be saved and reloaded'
+);
+select extensions.is(
+  (public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_causes_summary}') is null,
+  true,
+  'incomplete Event Tree progress is not reported as a completed root cause'
+);
+
+select public.save_investigation_record_with_report(
+  current_setting('test.investigation_record_id')::uuid,
+  jsonb_build_object(
+    'immediate_causes', 'A required cause',
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', current_setting('test.event_tree_breakdown')::jsonb,
+    'report_evidence_id', current_setting('test.investigation_report_id'),
+    'attachment_ids', '[]'::jsonb
+  ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
+  false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_causes_summary}',
+  'Release is isolated.; Release continues.; Release remains undetected.',
+  'Event Tree saves and reloads all distinct terminal outcomes'
+);
+
 select extensions.throws_ok(
   format(
     'select public.save_investigation_record(%L::uuid, %L::jsonb, true)',
@@ -391,14 +507,23 @@ select extensions.throws_ok(
   'server rejects unsupported report file types'
 );
 
-select public.save_investigation_record(
+select public.save_investigation_record_with_report(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
     'immediate_causes', 'A required cause',
-    'root_cause_method', '5_whys',
-    'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('Final root cause')),
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', current_setting('test.event_tree_breakdown')::jsonb,
     'report_evidence_id', current_setting('test.investigation_report_id'),
     'attachment_ids', '[]'::jsonb
+  ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
   ),
   true
 );
