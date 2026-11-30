@@ -34,6 +34,7 @@ const investigationDetailSchema = z.object({
     investigation_summary: z.string().nullable(),
     findings_summary: z.string().nullable(),
     conclusions: z.string().nullable(),
+    incident_analysis: z.string().nullable(),
     recommendations_summary: z.string().nullable(),
     practical_actions: z.string().nullable(),
     learning_from_incident: z.string().nullable(),
@@ -247,6 +248,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
   const [investigationSummary, setInvestigationSummary] = useState('')
   const [findingsSummary, setFindingsSummary] = useState('')
   const [conclusions, setConclusions] = useState('')
+  const [incidentAnalysis, setIncidentAnalysis] = useState('')
   const [recommendationsSummary, setRecommendationsSummary] = useState('')
   const [practicalActions, setPracticalActions] = useState('')
   const [learningFromIncident, setLearningFromIncident] = useState('')
@@ -269,6 +271,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     setInvestigationSummary(record.investigation_summary || '')
     setFindingsSummary(record.findings_summary || '')
     setConclusions(record.conclusions || '')
+    setIncidentAnalysis(record.incident_analysis || '')
     setRecommendationsSummary(record.recommendations_summary || '')
     setPracticalActions(record.practical_actions || '')
     setLearningFromIncident(record.learning_from_incident || '')
@@ -409,6 +412,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
           investigation_summary: investigationSummary,
           findings_summary: findingsSummary,
           conclusions,
+          incident_analysis: incidentAnalysis,
           recommendations_summary: recommendationsSummary,
           practical_actions: practicalActions,
           learning_from_incident: learningFromIncident,
@@ -667,6 +671,42 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             <Textarea value={contributingFactors} onChange={(event) => setContributingFactors(event.target.value)} rows={4} maxLength={10000} />
           </Field>
 
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Incident analysis / evaluation</h3>
+              <p className="text-sm text-muted">Evaluate the gathered incident data separately from immediate causes and root causes.</p>
+            </div>
+            <Field label="Analysis and evaluation">
+              <Textarea value={incidentAnalysis} onChange={(event) => setIncidentAnalysis(event.target.value)} rows={5} maxLength={10000} />
+            </Field>
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Practical recommendations</h3>
+              <p className="text-sm text-muted">Document practical measures arising from the analysis. These recommendations are separate from root causes.</p>
+            </div>
+            <Field label="Recommendations">
+              <Textarea value={recommendationsSummary} onChange={(event) => setRecommendationsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Practical actions (optional)">
+              <Textarea value={practicalActions} onChange={(event) => setPracticalActions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            {detail.data.linked_actions.length > 0 && (
+              <p className="text-sm text-muted">Existing corrective or preventive actions linked to this incident are shown in the Linked actions section.</p>
+            )}
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Learning from Incident (LFI)</h3>
+              <p className="text-sm text-muted">Record lessons learned for authorized users of this organization.</p>
+            </div>
+            <Field label="Lessons learned">
+              <Textarea value={learningFromIncident} onChange={(event) => setLearningFromIncident(event.target.value)} rows={5} maxLength={10000} />
+            </Field>
+          </Card>
+
           <Card className="grid gap-4 p-4 shadow-none">
             <div>
               <h3 className="font-semibold text-foreground">Investigation report</h3>
@@ -675,17 +715,8 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             <Field label="Investigation scope and summary">
               <Textarea value={investigationSummary} onChange={(event) => setInvestigationSummary(event.target.value)} rows={4} maxLength={10000} />
             </Field>
-            <Field label="Practical actions">
-              <Textarea value={practicalActions} onChange={(event) => setPracticalActions(event.target.value)} rows={4} maxLength={10000} />
-            </Field>
             <Field label="Findings summary">
               <Textarea value={findingsSummary} onChange={(event) => setFindingsSummary(event.target.value)} rows={4} maxLength={10000} />
-            </Field>
-            <Field label="Incident recommendations">
-              <Textarea value={recommendationsSummary} onChange={(event) => setRecommendationsSummary(event.target.value)} rows={4} maxLength={10000} />
-            </Field>
-            <Field label="Learning from Incident (LFI)">
-              <Textarea value={learningFromIncident} onChange={(event) => setLearningFromIncident(event.target.value)} rows={4} maxLength={10000} />
             </Field>
             <Field label="Conclusions">
               <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />

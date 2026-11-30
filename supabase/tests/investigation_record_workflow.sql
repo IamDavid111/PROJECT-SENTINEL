@@ -169,6 +169,7 @@ select extensions.throws_ok(
       'investigation_summary', repeat('x', 10001),
       'findings_summary', null,
       'conclusions', null,
+      'incident_analysis', null,
       'recommendations_summary', null,
       'practical_actions', null,
       'learning_from_incident', null
@@ -192,6 +193,7 @@ select public.save_investigation_record_with_report(
     'investigation_summary', 'Work area and equipment were reviewed.',
     'findings_summary', 'The inspection interval missed the developing fault.',
     'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
     'recommendations_summary', 'Review inspection frequency.',
     'practical_actions', 'Add a documented mid-shift equipment check.',
     'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
@@ -215,6 +217,12 @@ select extensions.is(
     #>> '{investigation,conclusions}',
   'The inspection control was not effective.',
   'conclusions are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,incident_analysis}',
+  'The evidence indicates the control failed during repeated operating cycles.',
+  'incident analysis is saved and returned'
 );
 select extensions.is(
   public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
@@ -321,6 +329,7 @@ select extensions.throws_ok(
       'investigation_summary', 'Should roll back',
       'findings_summary', 'Overwrite',
       'conclusions', 'Overwrite',
+      'incident_analysis', 'Overwrite',
       'recommendations_summary', 'Overwrite',
       'practical_actions', 'Overwrite',
       'learning_from_incident', 'Overwrite'
@@ -363,6 +372,7 @@ select extensions.throws_ok(
       'investigation_summary', 'Should roll back',
       'findings_summary', 'Overwrite',
       'conclusions', 'Overwrite',
+      'incident_analysis', 'Overwrite',
       'recommendations_summary', 'Overwrite',
       'practical_actions', 'Overwrite',
       'learning_from_incident', 'Overwrite'
