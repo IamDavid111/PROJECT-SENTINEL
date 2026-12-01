@@ -735,7 +735,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             )}
           </Card>
 
-          <Field label="Contributing management and system factors (optional)">
+          <Field label="Contributing management and system failures (optional)">
             <Textarea value={contributingFactors} onChange={(event) => setContributingFactors(event.target.value)} rows={4} maxLength={10000} />
           </Field>
 
