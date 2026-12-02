@@ -8,7 +8,8 @@ values
   ('d3000000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'investigation-record-team@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
   ('d3000000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'investigation-record-resolver@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
   ('d3000000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'investigation-record-verifier@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
-  ('d3000000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'investigation-record-handler@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now());
+  ('d3000000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'investigation-record-handler@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now()),
+  ('d3000000-0000-4000-8000-000000000006', 'authenticated', 'authenticated', 'investigation-record-outsider@example.com', '', '{}'::jsonb, '{}'::jsonb, now(), now());
 
 select set_config('app.super_admin_initialization', 'on', true);
 insert into public.organizations(id, company_code, company_name, industry, company_size, country, state, contact_email, contact_phone, original_super_admin_id)
@@ -101,6 +102,50 @@ begin
 end;
 $$;
 
+select set_config('request.jwt.claim.sub', 'd3000000-0000-4000-8000-000000000006', true);
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-4000-8000-000000000006","role":"authenticated"}', true);
+select extensions.throws_ok(
+  format(
+    'select public.get_investigation_record(%L::uuid)',
+    current_setting('test.investigation_record_id')
+  ),
+  '42501',
+  'Not authorized to view this investigation',
+  'an unrelated user cannot read an investigation'
+);
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, false)',
+    current_setting('test.investigation_record_id'),
+    '{}'::jsonb::text,
+    jsonb_build_object(
+      'investigation_summary', null,
+      'findings_summary', null,
+      'conclusions', null,
+      'incident_analysis', null,
+      'recommendations_summary', null,
+      'practical_actions', null,
+      'learning_from_incident', null
+    )::text
+  ),
+  '42501',
+  'Not authorized to update this investigation',
+  'an unrelated user cannot update an investigation'
+);
+with updated as (
+  update public.investigations
+  set investigation_summary = 'Unauthorized overwrite'
+  where id = current_setting('test.investigation_record_id')::uuid
+  returning 1
+)
+select extensions.is(
+  (select count(*)::integer from updated),
+  0,
+  'row-level security prevents an unrelated user from directly editing an investigation'
+);
+
+select set_config('request.jwt.claim.sub', 'd3000000-0000-4000-8000-000000000001', true);
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select public.set_incident_closure_delegate('d3000000-0000-4000-8000-000000000003', true);
 select public.set_incident_closure_delegate('d3000000-0000-4000-8000-000000000004', true);
 
@@ -160,7 +205,27 @@ select extensions.throws_ok(
   'direct status updates cannot bypass compulsory investigation fields or report evidence'
 );
 
-select public.save_investigation_record(
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, false)',
+    current_setting('test.investigation_record_id'),
+    '{}'::jsonb::text,
+    jsonb_build_object(
+      'investigation_summary', repeat('x', 10001),
+      'findings_summary', null,
+      'conclusions', null,
+      'incident_analysis', null,
+      'recommendations_summary', null,
+      'practical_actions', null,
+      'learning_from_incident', null
+    )::text
+  ),
+  'P0001',
+  'Investigation report fields must be 10,000 characters or fewer',
+  'server rejects oversized report text'
+);
+
+select public.save_investigation_record_with_report(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
     'immediate_causes', 'A required cause',
@@ -169,13 +234,96 @@ select public.save_investigation_record(
     'report_evidence_id', current_setting('test.investigation_report_id'),
     'attachment_ids', '[]'::jsonb
   ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
   false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,investigation_summary}',
+  'Work area and equipment were reviewed.',
+  'investigation scope is saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,findings_summary}',
+  'The inspection interval missed the developing fault.',
+  'findings are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,conclusions}',
+  'The inspection control was not effective.',
+  'conclusions are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,incident_analysis}',
+  'The evidence indicates the control failed during repeated operating cycles.',
+  'incident analysis is saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,recommendations_summary}',
+  'Review inspection frequency.',
+  'recommendations are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,practical_actions}',
+  'Add a documented mid-shift equipment check.',
+  'practical actions are saved and returned'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,learning_from_incident}',
+  'Verify controls are effective between scheduled inspections.',
+  'learning from incident is saved and returned'
 );
 select extensions.is(
   public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
     #>> '{investigation,root_causes_summary}',
   'Why two',
   '5 Whys breakdown reloads with its final answer as the root cause'
+);
+
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', ' ',
+      'root_cause_method', '5_whys',
+      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text,
+    jsonb_build_object(
+      'investigation_summary', 'Should roll back',
+      'findings_summary', 'Overwrite',
+      'conclusions', 'Overwrite',
+      'incident_analysis', 'Overwrite',
+      'recommendations_summary', 'Overwrite',
+      'practical_actions', 'Overwrite',
+      'learning_from_incident', 'Overwrite'
+    )::text
+  ),
+  'P0001',
+  'Immediate causes are required',
+  'report fields roll back if closing fails'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,investigation_summary}',
+  'Work area and equipment were reviewed.',
+  'failed close does not partially update the report'
 );
 
 select public.save_investigation_record(
@@ -226,6 +374,122 @@ select extensions.is(
   'Fault Tree breakdown reloads with marked bottom-level causes as root cause'
 );
 
+select set_config('test.event_tree_breakdown', jsonb_build_object(
+  'method', 'event_tree',
+  'initiating_event', 'Loss of electrical power',
+  'narrative', 'Assume the backup supply is available.',
+  'root', jsonb_build_object(
+    'id', 'barrier-detection',
+    'barrier_name', 'Gas detection',
+    'barrier_description', 'Detects a flammable gas release.',
+    'success', jsonb_build_object(
+      'response', 'Alarm activates.',
+      'outcome', '',
+      'next', jsonb_build_object(
+        'id', 'barrier-isolation',
+        'barrier_name', 'Automatic isolation',
+        'barrier_description', 'Stops the gas supply.',
+        'success', jsonb_build_object(
+          'response', 'Valve closes.', 'outcome', 'Release is isolated.', 'next', null
+        ),
+        'failure', jsonb_build_object(
+          'response', 'Valve remains open.', 'outcome', 'Release continues.', 'next', null
+        )
+      )
+    ),
+    'failure', jsonb_build_object(
+      'response', 'Alarm does not activate.',
+      'outcome', 'Release remains undetected.',
+      'next', null
+    )
+  )
+)::text, true);
+
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record(%L::uuid, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', 'A required cause',
+      'root_cause_method', 'event_tree',
+      'root_cause_breakdown', jsonb_set(
+        current_setting('test.event_tree_breakdown')::jsonb,
+        '{root,success,next,failure,outcome}',
+        '""'::jsonb
+      ),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text
+  ),
+  'P0001',
+  'Complete the root cause analysis and mark at least one root cause',
+  'server rejects closing an Event Tree with an incomplete terminal branch'
+);
+
+select public.save_investigation_record_with_report(
+  current_setting('test.investigation_record_id')::uuid,
+  jsonb_build_object(
+    'immediate_causes', 'A required cause',
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', jsonb_set(
+      current_setting('test.event_tree_breakdown')::jsonb,
+      '{root,success,next,failure,outcome}',
+      '""'::jsonb
+    ),
+    'report_evidence_id', current_setting('test.investigation_report_id'),
+    'attachment_ids', '[]'::jsonb
+  ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
+  false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_cause_method}',
+  'event_tree',
+  'incomplete Event Tree progress can be saved and reloaded'
+);
+select extensions.is(
+  (public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_causes_summary}') is null,
+  true,
+  'incomplete Event Tree progress is not reported as a completed root cause'
+);
+
+select public.save_investigation_record_with_report(
+  current_setting('test.investigation_record_id')::uuid,
+  jsonb_build_object(
+    'immediate_causes', 'A required cause',
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', current_setting('test.event_tree_breakdown')::jsonb,
+    'report_evidence_id', current_setting('test.investigation_report_id'),
+    'attachment_ids', '[]'::jsonb
+  ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
+  false
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,root_causes_summary}',
+  'Release is isolated.; Release continues.; Release remains undetected.',
+  'Event Tree saves and reloads all distinct terminal outcomes'
+);
+
 select extensions.throws_ok(
   format(
     'select public.save_investigation_record(%L::uuid, %L::jsonb, true)',
@@ -243,16 +507,61 @@ select extensions.throws_ok(
   'server rejects unsupported report file types'
 );
 
-select public.save_investigation_record(
+select public.save_investigation_record_with_report(
   current_setting('test.investigation_record_id')::uuid,
   jsonb_build_object(
     'immediate_causes', 'A required cause',
-    'root_cause_method', '5_whys',
-    'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('Final root cause')),
+    'root_cause_method', 'event_tree',
+    'root_cause_breakdown', current_setting('test.event_tree_breakdown')::jsonb,
     'report_evidence_id', current_setting('test.investigation_report_id'),
     'attachment_ids', '[]'::jsonb
   ),
+  jsonb_build_object(
+    'investigation_summary', 'Work area and equipment were reviewed.',
+    'findings_summary', 'The inspection interval missed the developing fault.',
+    'conclusions', 'The inspection control was not effective.',
+    'incident_analysis', 'The evidence indicates the control failed during repeated operating cycles.',
+    'recommendations_summary', 'Review inspection frequency.',
+    'practical_actions', 'Add a documented mid-shift equipment check.',
+    'learning_from_incident', 'Verify controls are effective between scheduled inspections.'
+  ),
   true
+);
+select extensions.throws_ok(
+  format(
+    'select public.save_investigation_record_with_report(%L::uuid, %L::jsonb, %L::jsonb, true)',
+    current_setting('test.investigation_record_id'),
+    jsonb_build_object(
+      'immediate_causes', 'A required cause',
+      'root_cause_method', '5_whys',
+      'root_cause_breakdown', jsonb_build_object('method', '5_whys', 'answers', jsonb_build_array('A root cause')),
+      'report_evidence_id', current_setting('test.investigation_report_id'),
+      'attachment_ids', '[]'::jsonb
+    )::text,
+    jsonb_build_object(
+      'investigation_summary', 'Should not overwrite',
+      'findings_summary', 'Overwrite',
+      'conclusions', 'Overwrite',
+      'incident_analysis', 'Overwrite',
+      'recommendations_summary', 'Overwrite',
+      'practical_actions', 'Overwrite',
+      'learning_from_incident', 'Overwrite'
+    )::text
+  ),
+  'P0001',
+  'This investigation is already closed',
+  'closed investigation report fields cannot be changed through the report RPC'
+);
+with updated as (
+  update public.investigations
+  set investigation_summary = 'Unauthorized overwrite'
+  where id = current_setting('test.investigation_record_id')::uuid
+  returning 1
+)
+select extensions.is(
+  (select count(*)::integer from updated),
+  0,
+  'row-level security prevents direct edits to a closed investigation'
 );
 reset role;
 select extensions.is(
@@ -277,6 +586,12 @@ select extensions.is(
      and status = 'investigated'),
   1,
   'closing notifies the reporter through the existing private status link'
+);
+select extensions.is(
+  public.get_investigation_record(current_setting('test.investigation_record_id')::uuid)
+    #>> '{investigation,learning_from_incident}',
+  'Verify controls are effective between scheduled inspections.',
+  'report fields remain readable after closing the investigation'
 );
 select extensions.is(
   (select due_at - created_at from public.investigations

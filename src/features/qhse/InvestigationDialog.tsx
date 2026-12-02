@@ -9,12 +9,22 @@ import { useIncidentEvidence, useUploadInvestigationEvidence } from '../incident
 import {
   fishboneHeadings,
   investigationCloseError,
+  maxEventTreeNodes,
   reportFileError,
   rootCauseSummary,
   type FaultTreeCause,
+  type EventTreeNode,
   type RootCauseBreakdown,
   type RootCauseMethod,
 } from '../incidents/investigationRecordValidation'
+import { EventTreeAnalysis } from './EventTreeAnalysis'
+import { getSafetyPolicyStatus } from '../safety-policy/safetyPolicyService'
+import {
+  downloadPolicyObjectiveDocument,
+  getPolicyObjectivesCapabilities,
+  listPolicyObjectives,
+  type PolicyObjectiveRecord,
+} from '../safety-policy/policyObjectivesService'
 
 const investigationDetailSchema = z.object({
   investigation: z.object({
@@ -24,6 +34,13 @@ const investigationDetailSchema = z.object({
     level: z.string().nullable(),
     status: z.string(),
     due_at: z.iso.datetime({ offset: true }).nullable(),
+    investigation_summary: z.string().nullable(),
+    findings_summary: z.string().nullable(),
+    conclusions: z.string().nullable(),
+    incident_analysis: z.string().nullable(),
+    recommendations_summary: z.string().nullable(),
+    practical_actions: z.string().nullable(),
+    learning_from_incident: z.string().nullable(),
     witness_statement: z.string().nullable(),
     immediate_causes: z.string().nullable(),
     root_cause_method: z.string().nullable(),
@@ -80,6 +97,7 @@ function emptyFaultCause(): FaultTreeCause {
 function emptyBreakdown(method: RootCauseMethod): RootCauseBreakdown {
   if (method === '5_whys') return { method, answers: [] }
   if (method === 'fishbone') return { method, categories: emptyCategories() }
+  if (method === 'event_tree') return { method, initiating_event: '', root: null, narrative: '' }
   return { method, top_event: '', gate: 'OR', causes: [] }
 }
 
@@ -119,6 +137,48 @@ function readBreakdown(method: string | null, input: unknown): RootCauseBreakdow
     const causes = value.causes.map(parseNode)
     if (causes.some((cause) => cause === null)) return null
     return { method, top_event: value.top_event, gate: value.gate, causes: causes as FaultTreeCause[] }
+  }
+  if (method === 'event_tree' && typeof value.initiating_event === 'string'
+    && value.initiating_event.length <= 2000 && typeof value.narrative === 'string'
+    && value.narrative.length <= 10000 && ('root' in value)) {
+    let nodeCount = 0
+    const nodeIds = new Set<string>()
+    const parseNode = (inputNode: unknown): EventTreeNode | null => {
+      if (!inputNode || typeof inputNode !== 'object' || Array.isArray(inputNode)) return null
+      nodeCount += 1
+      if (nodeCount > maxEventTreeNodes) return null
+      const item = inputNode as Record<string, unknown>
+      if (typeof item.id !== 'string' || typeof item.barrier_name !== 'string'
+        || typeof item.barrier_description !== 'string' || !item.id.trim()
+        || item.id.length > 200 || nodeIds.has(item.id) || item.barrier_name.length > 200
+        || item.barrier_description.length > 10000) return null
+      nodeIds.add(item.id)
+      const parseBranch = (inputBranch: unknown) => {
+        if (!inputBranch || typeof inputBranch !== 'object' || Array.isArray(inputBranch)) return null
+        const branch = inputBranch as Record<string, unknown>
+        if (typeof branch.response !== 'string' || branch.response.length > 10000
+          || typeof branch.outcome !== 'string' || branch.outcome.length > 10000) return null
+        let next: EventTreeNode | null = null
+        if (branch.next !== null) {
+          next = parseNode(branch.next)
+          if (!next) return null
+        }
+        return { response: branch.response, outcome: branch.outcome, next }
+      }
+      const success = parseBranch(item.success)
+      const failure = parseBranch(item.failure)
+      if (!success || !failure) return null
+      return {
+        id: item.id,
+        barrier_name: item.barrier_name,
+        barrier_description: item.barrier_description,
+        success,
+        failure,
+      }
+    }
+    const root = value.root === null ? null : parseNode(value.root)
+    if (value.root !== null && !root) return null
+    return { method, initiating_event: value.initiating_event, root, narrative: value.narrative }
   }
   return null
 }
@@ -214,8 +274,30 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     },
   })
   const incidentId = detail.data?.investigation.incident_id || null
+  const policies = useQuery({
+    queryKey: ['investigation-policies', detail.data?.investigation.organization_id || 'pending'],
+    enabled: Boolean(detail.data?.investigation.organization_id),
+    queryFn: async () => {
+      const organizationId = detail.data!.investigation.organization_id
+      const [status, capabilities] = await Promise.all([
+        getSafetyPolicyStatus(client),
+        getPolicyObjectivesCapabilities(client, organizationId),
+      ])
+      const records = capabilities.canView
+        ? await listPolicyObjectives(client, organizationId, 'policy')
+        : []
+      return { status, records }
+    },
+  })
   const evidence = useIncidentEvidence(client, incidentId)
   const uploadEvidence = useUploadInvestigationEvidence(client)
+  const [investigationSummary, setInvestigationSummary] = useState('')
+  const [findingsSummary, setFindingsSummary] = useState('')
+  const [conclusions, setConclusions] = useState('')
+  const [incidentAnalysis, setIncidentAnalysis] = useState('')
+  const [recommendationsSummary, setRecommendationsSummary] = useState('')
+  const [practicalActions, setPracticalActions] = useState('')
+  const [learningFromIncident, setLearningFromIncident] = useState('')
   const [witnessStatement, setWitnessStatement] = useState('')
   const [immediateCauses, setImmediateCauses] = useState('')
   const [method, setMethod] = useState<RootCauseMethod | ''>('')
@@ -232,6 +314,13 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     if (!detail.data || initialized.current) return
     const record = detail.data.investigation
     const savedMethod = record.root_cause_method as RootCauseMethod | null
+    setInvestigationSummary(record.investigation_summary || '')
+    setFindingsSummary(record.findings_summary || '')
+    setConclusions(record.conclusions || '')
+    setIncidentAnalysis(record.incident_analysis || '')
+    setRecommendationsSummary(record.recommendations_summary || '')
+    setPracticalActions(record.practical_actions || '')
+    setLearningFromIncident(record.learning_from_incident || '')
     setWitnessStatement(record.witness_statement || '')
     setImmediateCauses(record.immediate_causes || '')
     setContributingFactors(record.contributing_factors || '')
@@ -328,6 +417,21 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     }
   }
 
+  const downloadPolicyDocument = async (record: PolicyObjectiveRecord) => {
+    setFormError('')
+    try {
+      const result = await downloadPolicyObjectiveDocument(client, record)
+      const url = URL.createObjectURL(result.blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = result.filename
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to download the policy document.')
+    }
+  }
+
   const save = async (close: boolean) => {
     if (!detail.data || !canEdit) return
     if (close && closeError) {
@@ -347,13 +451,24 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
       attachment_ids: attachmentIds,
     }
     try {
-      const { data, error } = await client.rpc('save_investigation_record', {
+      const { error } = await client.rpc('save_investigation_record_with_report', {
         target_investigation_id: investigationId,
         p_record: record,
+        p_report: {
+          investigation_summary: investigationSummary,
+          findings_summary: findingsSummary,
+          conclusions,
+          incident_analysis: incidentAnalysis,
+          recommendations_summary: recommendationsSummary,
+          practical_actions: practicalActions,
+          learning_from_incident: learningFromIncident,
+        },
         close_investigation: close,
       })
       if (error) throw new Error(error.message)
-      const saved = investigationDetailSchema.parse(data)
+      const refreshed = await client.rpc('get_investigation_record', { target_investigation_id: investigationId })
+      if (refreshed.error) throw new Error(refreshed.error.message)
+      const saved = investigationDetailSchema.parse(refreshed.data)
       queryClient.setQueryData(['investigation-detail', investigationId], saved)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['investigation-register'] }),
@@ -423,6 +538,43 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
           </Card>
 
           <Card className="grid gap-3 p-4 shadow-none">
+            <h3 className="font-semibold text-foreground">Investigation policies and procedures</h3>
+            {policies.isPending ? (
+              <Skeleton className="h-16" />
+            ) : policies.isError ? (
+              <Alert tone="danger">{policies.error.message}</Alert>
+            ) : (
+              <div className="grid gap-3">
+                {policies.data.status.active && policies.data.status.policy ? (
+                  <div className="grid gap-1">
+                    <p className="text-sm font-medium text-foreground">{policies.data.status.policy.title}</p>
+                    <p className="whitespace-pre-wrap text-sm text-muted">{policies.data.status.policy.text}</p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">No organization safety policy is currently published.</p>
+                )}
+                {policies.data.records.length ? (
+                  policies.data.records.map((record) => (
+                    <div key={record.id} className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground">{record.title}</p>
+                        {record.description && <p className="mt-1 text-sm text-muted">{record.description}</p>}
+                      </div>
+                      {record.document_path && record.document_name && (
+                        <Button variant="outline" size="sm" onClick={() => void downloadPolicyDocument(record)}>
+                          Download procedure
+                        </Button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted">No organization-specific investigation procedures are configured.</p>
+                )}
+              </div>
+            )}
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-foreground">Assigned team and deadline</h3>
               {detail.data.investigation.due_at && <Badge tone="warning">Due {formatTime(detail.data.investigation.due_at)}</Badge>}
@@ -438,6 +590,22 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 <time className="text-xs text-muted">{formatTime(event.created_at)}</time>
               </div>
             )) : <p className="text-sm text-muted">No activity recorded.</p>}
+          </Card>
+
+          <Card className="grid gap-4 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Investigation report</h3>
+              <p className="text-sm text-muted">Record the investigation scope and evidence-based findings using the organization’s guidance.</p>
+            </div>
+            <Field label="Investigation scope and summary">
+              <Textarea value={investigationSummary} onChange={(event) => setInvestigationSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Findings summary">
+              <Textarea value={findingsSummary} onChange={(event) => setFindingsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Conclusions">
+              <Textarea value={conclusions} onChange={(event) => setConclusions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
           </Card>
 
           <Field label="Witness statement (optional)">
@@ -459,6 +627,7 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 <option value="5_whys">5 Whys</option>
                 <option value="fishbone">Fishbone</option>
                 <option value="fault_tree">Fault Tree</option>
+                <option value="event_tree">Event Tree</option>
               </select>
             </Field>
             {currentBreakdown?.method === '5_whys' && (
@@ -551,18 +720,60 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
                 })}>Add cause</Button>
               </div>
             )}
+            {currentBreakdown?.method === 'event_tree' && (
+              <EventTreeAnalysis
+                breakdown={currentBreakdown}
+                onChange={setBreakdown}
+              />
+            )}
             {currentBreakdown && (
               <p className="text-sm text-muted">
-                Root cause: {(() => {
+                {currentBreakdown.method === 'event_tree' ? 'Event Tree outcomes' : 'Root cause'}: {(() => {
                   try { return rootCauseSummary(currentBreakdown) } catch { return 'Complete the analysis to determine the root cause.' }
                 })()}
               </p>
             )}
           </Card>
 
-          <Field label="Contributing management and system factors (optional)">
+          <Field label="Contributing management and system failures (optional)">
             <Textarea value={contributingFactors} onChange={(event) => setContributingFactors(event.target.value)} rows={4} maxLength={10000} />
           </Field>
+
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Incident analysis / evaluation</h3>
+              <p className="text-sm text-muted">Evaluate the gathered incident data separately from immediate causes and root causes.</p>
+            </div>
+            <Field label="Analysis and evaluation">
+              <Textarea value={incidentAnalysis} onChange={(event) => setIncidentAnalysis(event.target.value)} rows={5} maxLength={10000} />
+            </Field>
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Practical recommendations</h3>
+              <p className="text-sm text-muted">Document practical measures arising from the analysis. These recommendations are separate from root causes.</p>
+            </div>
+            <Field label="Recommendations">
+              <Textarea value={recommendationsSummary} onChange={(event) => setRecommendationsSummary(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            <Field label="Practical actions (optional)">
+              <Textarea value={practicalActions} onChange={(event) => setPracticalActions(event.target.value)} rows={4} maxLength={10000} />
+            </Field>
+            {detail.data.linked_actions.length > 0 && (
+              <p className="text-sm text-muted">Existing corrective or preventive actions linked to this incident are shown in the Linked actions section.</p>
+            )}
+          </Card>
+
+          <Card className="grid gap-3 p-4 shadow-none">
+            <div>
+              <h3 className="font-semibold text-foreground">Learning from Incident (LFI)</h3>
+              <p className="text-sm text-muted">Record lessons learned for authorized users of this organization.</p>
+            </div>
+            <Field label="Lessons learned">
+              <Textarea value={learningFromIncident} onChange={(event) => setLearningFromIncident(event.target.value)} rows={5} maxLength={10000} />
+            </Field>
+          </Card>
           </fieldset>
 
           <Card className="grid gap-3 p-4 shadow-none">

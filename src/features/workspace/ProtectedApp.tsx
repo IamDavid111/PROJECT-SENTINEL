@@ -260,6 +260,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         setLoading(false)
         return
       }
+      if (!active) return
       if (!profile) {
         setNeedsSetup(true)
         setLoading(false)
@@ -272,7 +273,6 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       }
       if (profile?.full_name) setProfileName(profile.full_name)
       if (profile?.organization_id) {
-        setOrganizationId(profile.organization_id)
         const [
           { data: membership, error: membershipError },
           { data: organization, error: organizationError },
@@ -299,35 +299,47 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           setLoading(false)
           return
         }
-        if (organization?.company_name) setOrganizationName(organization.company_name)
-        if (membership?.role) {
-          const membershipRole = String(membership.role)
-          setRole(membershipRole)
-          if (membershipRole === 'Super Administrator') {
-            setCustomRolePermissions(null)
-          } else if (!USER_MANAGEMENT_BACKEND_TO_ROLE[membershipRole]) {
-            const { data: customRole, error: customRoleError } = await supabase.from('custom_roles').select('permissions').eq('organization_id', profile.organization_id).eq('name', membershipRole).eq('is_active', true).maybeSingle()
-            if (!active) return
-            if (customRoleError) {
-              console.error('Failed to load the authenticated user role permissions.', {
-                code: customRoleError.code,
-                message: customRoleError.message,
-              })
-              setError('Your role permissions could not be loaded. Please retry or contact your administrator.')
-              setLoading(false)
-              return
-            }
-            setCustomRolePermissions(Array.isArray(customRole?.permissions) ? customRole.permissions as string[] : [])
-          } else {
-            setCustomRolePermissions([])
-          }
-          setProfileLoadedForUser(session.user.id)
+        if (!membership?.role) {
+          setLoading(false)
+          return
         }
+        const membershipRole = String(membership.role)
+        setOrganizationId(profile.organization_id)
+        if (organization?.company_name) setOrganizationName(organization.company_name)
+        setRole(membershipRole)
+        if (membershipRole === 'Super Administrator') {
+          setCustomRolePermissions(null)
+        } else if (!USER_MANAGEMENT_BACKEND_TO_ROLE[membershipRole]) {
+          const { data: customRole, error: customRoleError } = await supabase.from('custom_roles').select('permissions').eq('organization_id', profile.organization_id).eq('name', membershipRole).eq('is_active', true).maybeSingle()
+          if (!active) return
+          if (customRoleError) {
+            console.error('Failed to load the authenticated user role permissions.', {
+              code: customRoleError.code,
+              message: customRoleError.message,
+            })
+            setError('Your role permissions could not be loaded. Please retry or contact your administrator.')
+            setLoading(false)
+            return
+          }
+          setCustomRolePermissions(Array.isArray(customRole?.permissions) ? customRole.permissions as string[] : [])
+        } else {
+          setCustomRolePermissions([])
+        }
+        setProfileLoadedForUser(session.user.id)
         await verifySafetyPolicy(session.user.id)
       }
       if (active) setLoading(false)
     }
-    void loadMembership()
+    void loadMembership().catch((caught: unknown) => {
+      if (!active) return
+      if (import.meta.env.DEV) {
+        console.error('[Auth] Organization membership loading failed', {
+          message: caught instanceof Error ? caught.message : 'Unknown membership loading failure',
+        })
+      }
+      setError('Unable to load your organization membership. Please retry.')
+      setLoading(false)
+    })
     return () => {
       active = false
       if (policyVerificationUserId.current === session.user.id) {

@@ -1,49 +1,23 @@
-# Investigation Settings & Data Model - Final Report
+# Project Sentinel - Final Report
 
-## Deliverables ✓
+## Delivered
 
-- **4 database migrations**: investigation_extended_fields, timeline_events, team_members, deadlines (reversible, RLS-secured)
-- **3 React components**: InvestigationTeamsSection, InvestigationDeadlinesSection, VerifiersSection
-- **1 service module**: investigationService.ts (11 functions, Zod schemas)
-- **1 test suite**: investigation_schema.sql (6 cases)
-- **1 integration**: SettingsPage fully updated with new sections
-- **Build status**: ✓ All TypeScript errors resolved, 3103 modules transformed
+- Four investigation database migrations, three settings components, the investigation service module, and a SQL schema test.
+- Team, deadline, and verifier settings integrated into `src/features/settings/SettingsPage.tsx`.
+- Investigation implementation documentation.
 
-## Files Changed
+## Verification
 
-| Category | Files | Lines |
-|----------|-------|-------|
-| Migrations | 4 | 262 |
-| Components | 3 | 484 |
-| Services | 1 | 422 |
-| Tests | 1 | 254 |
-| Documentation | 3 | 902 |
-| **Total** | **15** | **2,324** |
+- The application build was verified with `npm run build`.
+- Safety-policy verification and acknowledgement include structured errors, user-facing messages, timeout handling, and response validation.
+- Workspace initialization loads profile, membership, organization, and custom-role permissions with explicit error handling.
+- SQL tests, migration deployment, and staging/production workflows remain unverified.
 
-## Key Assumptions Applied
+## Deployment checks remaining
 
-1. **investigations table** exists; added 9 new columns (level, due_at, witness_statement, etc.)
-2. **Severity levels** stored in company_settings.severity_levels as JSONB array
-3. **Closure-access delegates** (incident_closure_delegates) reused for verifiers (auto-synced)
-4. **Composite keys** (id, organization_id) for tenant isolation throughout
-5. **UI patterns** reused from ClosureAccessSection (search + toggle + list)
+1. Run the SQL schema tests.
+2. Apply the migrations in staging and verify the resulting schema and RLS behavior.
+3. End-to-end test team assignment, deadline settings, and verifier display.
+4. Deploy only after the staging checks pass.
 
-## Commit Details
-
-- **Hash**: 9aa221f
-- **Status**: Locally committed (no push/deploy)
-- **Date**: 2026-11-17 07:16:35+0100
-- **Message**: feat: Add investigation settings and data model
-
-## Verification Status
-
-✓ Build succeeds  
-✓ TypeScript type safety verified  
-✓ All components integrate with SettingsPage  
-✓ Migrations follow existing patterns  
-✓ RLS policies applied to new tables  
-✓ Ready for staging deployment
-
-## Assumption Transparency
-
-No breaking changes. No existing incident data modified. All migrations are reversible and use safe column additions with defaults.
+See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the delivery details and checklist.
