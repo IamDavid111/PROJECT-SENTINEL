@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   DataTable,
+  Dialog,
   EmptyState,
   Field,
   FileUpload,
@@ -124,6 +125,7 @@ export function InspectionWorkspace({
   const [findings, setFindings] = useState('')
   const [inspectionDate, setInspectionDate] = useState(localDateTime)
   const [file, setFile] = useState<File | null>(null)
+  const [selectedInspection, setSelectedInspection] = useState<InspectionRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -316,6 +318,16 @@ export function InspectionWorkspace({
         ) : (
           <span className="text-xs text-muted">None</span>
         ),
+    },
+    {
+      id: 'details',
+      header: '',
+      align: 'right',
+      cell: (inspection) => (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedInspection(inspection)}>
+          Details
+        </Button>
+      ),
     },
   ]
 
@@ -549,6 +561,51 @@ export function InspectionWorkspace({
         onChange={(id) => setActiveTab(id)}
         className="gap-5"
       />
+
+      <Dialog
+        open={Boolean(selectedInspection)}
+        onClose={() => setSelectedInspection(null)}
+        title={selectedInspection?.inspection_title || 'Inspection details'}
+        description={selectedInspection ? siteName(selectedInspection.site_id) : undefined}
+        className="sm:max-w-2xl"
+      >
+        {selectedInspection && (
+          <div className="grid gap-4">
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div className="grid gap-0.5">
+                <dt className="text-xs text-muted">Inspector</dt>
+                <dd className="text-foreground">{inspectorName(selectedInspection.inspected_by)}</dd>
+              </div>
+              <div className="grid gap-0.5">
+                <dt className="text-xs text-muted">Inspection date</dt>
+                <dd className="font-mono text-xs tabular-nums text-foreground">{formatDateTime(selectedInspection.inspection_date)}</dd>
+              </div>
+              <div className="grid gap-0.5 sm:col-span-2">
+                <dt className="text-xs text-muted">Description</dt>
+                <dd className="whitespace-pre-wrap text-foreground">{selectedInspection.description}</dd>
+              </div>
+              <div className="grid gap-0.5 sm:col-span-2">
+                <dt className="text-xs text-muted">Findings</dt>
+                <dd className="whitespace-pre-wrap text-foreground">{selectedInspection.findings}</dd>
+              </div>
+              <div className="grid gap-0.5 sm:col-span-2">
+                <dt className="text-xs text-muted">Attachment</dt>
+                <dd className="text-foreground">
+                  {selectedInspection.file_storage_path && selectedInspection.file_name ? (
+                    <Button type="button" variant="outline" size="sm" onClick={() => download(selectedInspection)}>
+                      <Icon name="download" size={14} />
+                      {selectedInspection.file_name}
+                    </Button>
+                  ) : 'No file attached'}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex justify-end border-t border-line pt-4">
+              <Button type="button" variant="outline" size="sm" onClick={() => setSelectedInspection(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   )
 }

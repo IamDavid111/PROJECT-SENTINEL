@@ -5,6 +5,28 @@ import { getOrganizationContext } from '../incidents/incidentService'
 const maxUploadSize = 10 * 1024 * 1024
 const allowedUploadTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const bucket = 'incident-evidence'
+const uploadTypeByExtension: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+}
+
+// Browsers on Windows often report an empty or vendor type (for example image/jpg),
+// while the storage policy accepts only the four canonical types. Resolve from the
+// file extension so a valid file is not rejected because of a missing MIME hint.
+export function resolveQhseUploadType(file: File) {
+  if (allowedUploadTypes.includes(file.type)) return file.type
+  const extension = file.name.split('.').pop()?.toLowerCase() || ''
+  return uploadTypeByExtension[extension] || file.type
+}
+
+function errorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message)
+  return ''
+}
 
 export type QhseSite = { id: string; name: string }
 export type QhsePerson = { id: string; full_name: string }
@@ -43,7 +65,7 @@ export type ActionRecord = {
 
 export function validateQhseFile(file?: File | null) {
   if (!file) return
-  if (!allowedUploadTypes.includes(file.type)) throw new Error('Choose a JPG, PNG, WebP, or PDF file.')
+  if (!allowedUploadTypes.includes(resolveQhseUploadType(file))) throw new Error('Choose a JPG, PNG, WebP, or PDF file.')
   if (file.size <= 0 || file.size > maxUploadSize) throw new Error('Files must be smaller than 10 MB.')
 }
 
@@ -63,9 +85,9 @@ function activeConfiguredSiteNames(value: unknown) {
   })
 }
 
-async function storeFile(client: SupabaseClient, path: string, file: File) {
-  const { error } = await client.storage.from(bucket).upload(path, file, { upsert: false, contentType: file.type })
-  if (error) throw new Error('Unable to upload the file.')
+async function storeFile(client: SupabaseClient, path: string, file: File, contentType: string) {
+  const { error } = await client.storage.from(bucket).upload(path, file, { upsert: false, contentType })
+  if (error) throw new Error(error.message || 'Unable to upload the file.')
 }
 
 export async function getInspectionWorkspace(client: SupabaseClient) {
@@ -115,19 +137,23 @@ export async function createInspection(client: SupabaseClient, input: {
 
   let uploadWarning = ''
   if (input.file) {
+    const uploadType = resolveQhseUploadType(input.file)
     const path = `${context.organizationId}/inspections/${inspection.id}/${context.userId}/${storageFilename(input.file)}`
     try {
-      await storeFile(client, path, input.file)
+      await storeFile(client, path, input.file, uploadType)
       const { error: metadataError } = await client.from('inspections').update({
         file_storage_path: path,
         file_name: input.file.name,
-        file_type: input.file.type,
+        file_type: uploadType,
         file_size: input.file.size,
       }).eq('id', inspection.id).eq('organization_id', context.organizationId)
       if (metadataError) throw metadataError
-    } catch {
+    } catch (uploadError) {
       await client.storage.from(bucket).remove([path])
-      uploadWarning = 'Inspection saved, but the optional file could not be attached.'
+      const detail = errorMessage(uploadError)
+      uploadWarning = detail
+        ? `Inspection saved, but the optional file could not be attached: ${detail}`
+        : 'Inspection saved, but the optional file could not be attached.'
     }
   }
   return { uploadWarning }
@@ -256,15 +282,16 @@ export async function resolveAction(client: SupabaseClient, action: ActionRecord
   if (!notes.trim()) throw new Error('Enter resolution details before resolving this action.')
   if (!file) throw new Error('Upload a photo or document as resolution evidence.')
   validateQhseFile(file)
+  const uploadType = resolveQhseUploadType(file)
   let path: string | null = null
   path = `${context.organizationId}/actions/${action.id}/${context.userId}/${storageFilename(file)}`
-  await storeFile(client, path, file)
+  await storeFile(client, path, file, uploadType)
   const { data, error } = await client.from('actions').update({
     status: 'resolved',
     resolution_notes: notes.trim(),
     proof_storage_path: path,
     proof_file_name: file.name,
-    proof_file_type: file.type,
+    proof_file_type: uploadType,
     proof_file_size: file.size,
   }).eq('id', action.id).eq('organization_id', context.organizationId).eq('status', 'open').select('id').maybeSingle()
   if (error || !data) {

@@ -11,7 +11,7 @@ function actionTypeLabel(type: ActionType) {
   return type === 'corrective' ? 'Corrective' : type === 'preventive' ? 'Preventive' : 'Investigation'
 }
 
-export function ActionRegister({ filteredActions, workspaceLoading, currentTime, currentUserId, canManage, assignedOnly, busy, sites, people, linkedIncidents, onToggleResolve, onReassign, onDownloadProof }: {
+export function ActionRegister({ filteredActions, workspaceLoading, currentTime, currentUserId, canManage, assignedOnly, busy, sites, people, linkedIncidents, onToggleResolve, onReassign, onViewProof }: {
   filteredActions: ActionRecord[]
   workspaceLoading: boolean
   currentTime: number
@@ -24,7 +24,7 @@ export function ActionRegister({ filteredActions, workspaceLoading, currentTime,
   linkedIncidents: EligibleIncident[]
   onToggleResolve: (action: ActionRecord) => void
   onReassign: (action: ActionRecord, assigneeId: string) => void
-  onDownloadProof: (action: ActionRecord) => void
+  onViewProof: (action: ActionRecord) => void
 }) {
   const siteName = (id: string) => sites.find((site) => site.id === id)?.name || 'Site unavailable'
   const personName = (id: string) => people.find((person) => person.id === id)?.full_name || 'Organization user'
@@ -121,7 +121,7 @@ export function ActionRegister({ filteredActions, workspaceLoading, currentTime,
                         Resolve
                       </Button>
                     ) : action.proof_storage_path && action.proof_file_name ? (
-                      <Button variant="outline" size="sm" onClick={() => onDownloadProof(action)}>
+                      <Button variant="outline" size="sm" onClick={() => onViewProof(action)}>
                         View proof
                       </Button>
                     ) : (
