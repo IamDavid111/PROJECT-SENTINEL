@@ -53,6 +53,7 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
   const [assigneeId, setAssigneeId] = useState('')
   const [dueAt, setDueAt] = useState(localDateTime)
   const [resolutionAction, setResolutionAction] = useState<string | null>(null)
+  const [proofAction, setProofAction] = useState<ActionRecord | null>(null)
   const [resolutionNotes, setResolutionNotes] = useState('')
   const [proofFile, setProofFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
@@ -364,13 +365,53 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
           setError('')
         }}
         onReassign={(action, nextAssigneeId) => void reassign(action, nextAssigneeId)}
-        onDownloadProof={(action) => {
-          if (!action.proof_storage_path || !action.proof_file_name) return
-          void downloadQhseFile(supabase, action.proof_storage_path, action.proof_file_name).catch((downloadError: unknown) => {
-            setError(downloadError instanceof Error ? downloadError.message : 'Unable to download proof.')
-          })
-        }}
+        onViewProof={(action) => setProofAction(action)}
       />
+
+      <Dialog
+        open={Boolean(proofAction)}
+        onClose={() => setProofAction(null)}
+        title="Resolution proof"
+        description={proofAction?.description}
+        className="sm:max-w-xl"
+      >
+        {proofAction && <div className="grid gap-4">
+          <div className="grid gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">Resolution details</span>
+            <p className="whitespace-pre-wrap text-sm text-foreground">{proofAction.resolution_notes || 'No resolution details were recorded.'}</p>
+          </div>
+          <dl className="grid gap-3 rounded-xl border border-line p-3 text-sm sm:grid-cols-2">
+            <div className="grid gap-0.5">
+              <dt className="text-xs text-muted">Resolved by</dt>
+              <dd className="text-foreground">{people.find((person) => person.id === proofAction.resolved_by)?.full_name || 'Unknown user'}</dd>
+            </div>
+            <div className="grid gap-0.5">
+              <dt className="text-xs text-muted">Resolved at</dt>
+              <dd className="text-foreground">{proofAction.resolved_at ? new Date(proofAction.resolved_at).toLocaleString() : 'Not recorded'}</dd>
+            </div>
+            <div className="grid gap-0.5 sm:col-span-2">
+              <dt className="text-xs text-muted">Attachment</dt>
+              <dd className="truncate text-foreground">{proofAction.proof_file_name || 'No attachment'}</dd>
+            </div>
+          </dl>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+            <Button type="button" variant="outline" size="sm" onClick={() => setProofAction(null)}>Close</Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!proofAction.proof_storage_path || !proofAction.proof_file_name}
+              onClick={() => {
+                if (!proofAction.proof_storage_path || !proofAction.proof_file_name) return
+                void downloadQhseFile(supabase, proofAction.proof_storage_path, proofAction.proof_file_name).catch((downloadError: unknown) => {
+                  setError(downloadError instanceof Error ? downloadError.message : 'Unable to download proof.')
+                })
+              }}
+            >
+              Download attachment
+            </Button>
+          </div>
+        </div>}
+      </Dialog>
 
       <Dialog
         open={Boolean(resolutionTarget)}

@@ -171,6 +171,7 @@ export function IncidentReportForm({ supabase, reportType, initialTitle, initial
   const [uploadedEvidence, setUploadedEvidence] = useState<IncidentEvidence[]>([])
   const [evidenceMessage, setEvidenceMessage] = useState('')
   const [evidenceError, setEvidenceError] = useState('')
+  const [evidencePendingName, setEvidencePendingName] = useState('')
   const [draftReference, setDraftReference] = useState(existingDraftId ? (initialIncident?.referenceNumber || '') : '')
   const [draftType, setDraftType] = useState<'manual' | 'offline-pending' | null>(offlineDraft ? 'offline-pending' : existingDraftId ? 'manual' : null)
   const [identity, setIdentity] = useState<ReportingIdentity | null>(offlineDraft ? 'anonymous' : existingDraftId ? 'me' : null)
@@ -412,7 +413,7 @@ export function IncidentReportForm({ supabase, reportType, initialTitle, initial
 
   const isSaving = createDraft.isPending || updateDraft.isPending || anonymousSaving
   const isSubmitting = submitIncident.isPending || submitNewIncident.isPending
-  const isBusy = isSaving || isSubmitting || uploadEvidence.isPending
+  const isBusy = isSaving || isSubmitting || uploadEvidence.isPending || Boolean(evidencePendingName)
   const evidenceItems = [...(loadedIncident?.evidence ?? []), ...uploadedEvidence]
     .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index)
 
@@ -459,7 +460,6 @@ export function IncidentReportForm({ supabase, reportType, initialTitle, initial
       setDraftReference(saved.referenceNumber)
       setDraftType('manual')
       setSubmitMessage(`Draft ${saved.referenceNumber} saved as a manual draft. You can continue it later.`)
-      window.setTimeout(() => { window.location.hash = '#my-reports' }, 1500)
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Unable to save the draft.')
     } finally {
@@ -646,29 +646,66 @@ export function IncidentReportForm({ supabase, reportType, initialTitle, initial
     setActiveStage((stage) => Math.min(stage + 1, stages.length - 1))
   }
 
+  // Evidence can only be attached to a saved draft. Create one on demand instead of
+  // making the reporter save the draft manually before adding a file.
+  const ensureDraftForEvidence = async () => {
+    if (draftId) return draftId
+    if (!identity) throw new Error('Choose a reporting identity before adding evidence.')
+    const input = toDraftInput(form.getValues(), activeStage, loadedIncident?.equipmentInvolved)
+    if (identity === 'anonymous') {
+      if (!navigator.onLine || !anonymousOwnerToken) {
+        throw new Error('Connect to the internet before adding evidence to an anonymous report.')
+      }
+      const saved = await saveAnonymousIncidentDraft(supabase, null, input, anonymousSubmissionId.current, anonymousOwnerToken)
+      hydratedDraftId.current = saved.id
+      setDraftId(saved.id)
+      setDraftReference(saved.referenceNumber)
+      setDraftType('manual')
+      return saved.id
+    }
+    const saved = await createDraft.mutateAsync(input)
+    hydratedDraftId.current = saved.id
+    setDraftId(saved.id)
+    setDraftReference(saved.referenceNumber)
+    setDraftType('manual')
+    return saved.id
+  }
+
   const handleEvidence = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     setEvidenceMessage('')
     setEvidenceError('')
-    if (!draftId) {
-      setEvidenceError('Save the draft before adding evidence.')
-      return
-    }
+    setEvidencePendingName(file.name)
     try {
-      const evidence = await uploadEvidence.mutateAsync({ incidentId: draftId, file })
+      const incidentId = await ensureDraftForEvidence()
+      const evidence = await uploadEvidence.mutateAsync({ incidentId, file })
       setUploadedEvidence((current) => [...current.filter((item) => item.id !== evidence.id), evidence])
       setEvidenceMessage(evidence.sanitization === 'unverified'
         ? 'Evidence uploaded privately. It may contain identifying details; sanitization could not be verified.'
         : 'Evidence uploaded securely.')
     } catch (error) {
       setEvidenceError(error instanceof Error ? error.message : 'Unable to upload evidence.')
+    } finally {
+      setEvidencePendingName('')
     }
   }
 
   const requestSubmitConfirmation = () => {
-    if (!isBusy) setSubmitConfirmationOpen(true)
+    if (isBusy) return
+    // Enter inside a field submits the form on any stage. Treat that as "continue",
+    // so the submit dialog can never appear before Evidence & sign-off.
+    if (activeStage < stages.length - 1) {
+      void continueStage()
+      return
+    }
+    if (!form.getValues('accuracyConfirmed')) {
+      form.setError('accuracyConfirmed', { type: 'validate', message: 'Confirm the report is accurate before submitting.' })
+      setSubmitError('Confirm the report is accurate before submitting.')
+      return
+    }
+    setSubmitConfirmationOpen(true)
   }
 
 
@@ -713,7 +750,8 @@ export function IncidentReportForm({ supabase, reportType, initialTitle, initial
                 form={form}
                 evidence={evidenceItems}
                 isBusy={isBusy}
-                isUploading={uploadEvidence.isPending}
+                isUploading={uploadEvidence.isPending || Boolean(evidencePendingName)}
+                pendingName={evidencePendingName}
                 message={evidenceMessage}
                 error={evidenceError}
                 onEvidence={handleEvidence}

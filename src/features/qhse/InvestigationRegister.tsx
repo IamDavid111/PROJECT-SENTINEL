@@ -137,11 +137,11 @@ export function InvestigationRegister({ client, organizationId }: {
     {
       id: 'investigate',
       header: 'Investigation',
-      cell: (row) => row.can_edit ? (
+      cell: (row) => (
         <Button variant="outline" size="sm" onClick={() => setSelectedInvestigationId(row.investigation_id)}>
-          {row.status === 'completed' ? 'View record' : 'Investigate'}
+          {row.can_edit ? (row.status === 'completed' ? 'View record' : 'Investigate') : 'View'}
         </Button>
-      ) : <span className="text-xs text-muted">View only</span>,
+      ),
     },
   ]
 

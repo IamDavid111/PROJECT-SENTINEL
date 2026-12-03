@@ -5,11 +5,12 @@ import { Alert, Field, FormSection, Icon } from '../../components/ui'
 import type { IncidentFormValues } from './incidentSchemas'
 import type { IncidentEvidence } from './incidentTypes'
 
-export function ReportStageEvidence({ form, evidence, isBusy, isUploading, message, error, onEvidence }: {
+export function ReportStageEvidence({ form, evidence, isBusy, isUploading, pendingName, message, error, onEvidence }: {
   form: UseFormReturn<IncidentFormValues>
   evidence: IncidentEvidence[]
   isBusy: boolean
   isUploading: boolean
+  pendingName?: string
   message?: string
   error?: string
   onEvidence: (event: ChangeEvent<HTMLInputElement>) => void
@@ -38,12 +39,24 @@ export function ReportStageEvidence({ form, evidence, isBusy, isUploading, messa
         </label>
       </div>
 
-      {isUploading && <p className="mt-3 text-sm text-muted" role="status">Uploading evidence…</p>}
+      {isUploading && (
+        <p className="mt-3 flex items-center gap-2 text-sm text-muted" role="status">
+          <Icon name="upload" size={14} />
+          {pendingName ? `Attaching ${pendingName}…` : 'Uploading evidence…'}
+        </p>
+      )}
       {message && <Alert tone="success" className="mt-3">{message}</Alert>}
       {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
 
-      {evidence.length > 0 && (
+      {(evidence.length > 0 || (isUploading && pendingName)) && (
         <ul className="mt-4 grid gap-2" aria-label="Attached evidence">
+          {pendingName && (
+            <li className="flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-sm text-muted">
+              <Icon name="upload" size={14} className="text-brand" />
+              <span className="truncate">{pendingName}</span>
+              <span className="ml-auto text-xs">Attaching…</span>
+            </li>
+          )}
           {evidence.map((item) => (
             <li key={item.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-muted">
               <Icon name="fileCheck" size={14} className="text-brand" />
