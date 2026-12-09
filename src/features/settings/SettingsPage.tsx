@@ -73,7 +73,7 @@ const NAV_GROUPS: { label: string; items: { key: SectionKey; label: string }[] }
   ] },
 ]
 
-export function SettingsPage({ client, organizationId, userId, safetyPolicyOnly = false, policyObjectivesOnly = false, complianceFrameworksOnly = false, canManagePolicyObjectives = false, canManageLegalCompliance = false }: {
+export function SettingsPage({ client, organizationId, userId, safetyPolicyOnly = false, policyObjectivesOnly = false, complianceFrameworksOnly = false, canManagePolicyObjectives = false, canManageLegalCompliance = false, canUpdateLegalCompliance = false }: {
   client: SupabaseClient
   organizationId: string
   userId: string
@@ -82,6 +82,7 @@ export function SettingsPage({ client, organizationId, userId, safetyPolicyOnly 
   complianceFrameworksOnly?: boolean
   canManagePolicyObjectives?: boolean
   canManageLegalCompliance?: boolean
+  canUpdateLegalCompliance?: boolean
 }) {
   const settings = useCompanySettings({ organizationId, userId })
   const [activeSection, setActiveSection] = useState<SectionKey>(policyObjectivesOnly ? 'policy-objectives' : complianceFrameworksOnly ? 'compliance-frameworks' : safetyPolicyOnly ? 'safety-policy' : 'shifts')
@@ -157,7 +158,7 @@ export function SettingsPage({ client, organizationId, userId, safetyPolicyOnly 
     ? NAV_GROUPS.flatMap((group) => {
         const items = group.items.filter((item) => item.key === 'safety-policy'
           || (canManagePolicyObjectives && item.key === 'policy-objectives')
-          || (canManageLegalCompliance && item.key === 'compliance-frameworks'))
+          || ((canManageLegalCompliance || canUpdateLegalCompliance) && item.key === 'compliance-frameworks'))
         return items.length ? [{ ...group, items }] : []
       })
     : NAV_GROUPS

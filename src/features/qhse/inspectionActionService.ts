@@ -5,6 +5,7 @@ import { getOrganizationContext } from '../incidents/incidentService'
 const maxUploadSize = 10 * 1024 * 1024
 const allowedUploadTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const bucket = 'incident-evidence'
+const resolutionBucket = 'action-resolution-evidence'
 const uploadTypeByExtension: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -60,7 +61,16 @@ export type ActionRecord = {
   resolution_notes: string | null
   proof_storage_path: string | null
   proof_file_name: string | null
+  proof_file_type: string | null
   created_at: string
+}
+
+export type ActionProofAttachment = {
+  id: string
+  storage_path: string
+  original_filename: string
+  mime_type: string
+  storage_bucket: 'incident-evidence' | 'action-resolution-evidence'
 }
 
 export function validateQhseFile(file?: File | null) {
@@ -159,38 +169,72 @@ export async function createInspection(client: SupabaseClient, input: {
   return { uploadWarning }
 }
 
-export async function getActionsWorkspace(client: SupabaseClient, assignedOnly = false, includeOrganizationActions = false) {
+export async function getActionsWorkspace(
+  client: SupabaseClient,
+  assignedOnly = false,
+  includeOrganizationActions = false,
+  page = 1,
+  pageSize = 20,
+  type: 'all' | ActionType = 'all',
+  status: 'all' | 'open' | 'overdue' | 'closed' = 'all',
+  incidentPage = 1,
+) {
   const context = await getOrganizationContext(client)
-  let actionsQuery = client.from('actions').select('*').eq('organization_id', context.organizationId).order('due_at')
+  let actionsQuery = client.from('actions')
+    .select('id, type, incident_id, description, site_id, assignee_id, created_by, due_at, assigned_at, status, resolved_at, resolved_by, resolution_notes, proof_storage_path, proof_file_name, proof_file_type, created_at', { count: 'exact' })
+    .eq('organization_id', context.organizationId)
+    .order('due_at')
+    .range((page - 1) * pageSize, page * pageSize - 1)
   if (assignedOnly && !includeOrganizationActions) actionsQuery = actionsQuery.eq('assignee_id', context.userId)
+  if (type !== 'all') actionsQuery = actionsQuery.eq('type', type)
+  if (status === 'open') actionsQuery = actionsQuery.eq('status', 'open')
+  if (status === 'closed') actionsQuery = actionsQuery.eq('status', 'resolved')
+  if (status === 'overdue') actionsQuery = actionsQuery.eq('status', 'open').lt('due_at', new Date().toISOString())
+  const countQuery = (mode: 'all' | 'open' | 'overdue' | 'closed') => {
+    let query = client.from('actions')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', context.organizationId)
+    if (assignedOnly && !includeOrganizationActions) query = query.eq('assignee_id', context.userId)
+    if (mode === 'open' || mode === 'overdue') query = query.eq('status', 'open')
+    if (mode === 'overdue') query = query.lt('due_at', new Date().toISOString())
+    if (mode === 'closed') query = query.eq('status', 'resolved')
+    return query
+  }
   const [
-    { data: actions, error: actionsError },
+    { data: actions, error: actionsError, count: total },
     { data: sites, error: sitesError },
     { data: people, error: peopleError },
     { data: settings, error: settingsError },
+    { count: totalActions, error: totalActionsError },
+    { count: openActions, error: openActionsError },
+    { count: overdueActions, error: overdueActionsError },
+    { count: closedActions, error: closedActionsError },
   ] = await Promise.all([
     actionsQuery,
     client.from('sites').select('id, name').eq('organization_id', context.organizationId).order('name'),
     client.from('profiles').select('id, full_name').eq('organization_id', context.organizationId).eq('account_status', 'active').order('full_name'),
     client.from('company_settings').select('operational_sites').eq('organization_id', context.organizationId).maybeSingle(),
+    countQuery('all'),
+    countQuery('open'),
+    countQuery('overdue'),
+    countQuery('closed'),
   ])
-  if (actionsError || sitesError || peopleError || settingsError) throw new Error('Unable to load organization actions.')
+  if (actionsError || sitesError || peopleError || settingsError || totalActionsError || openActionsError || overdueActionsError || closedActionsError) throw new Error('Unable to load organization actions.')
   const allSites = (sites || []) as QhseSite[]
   const activeSiteNames = activeConfiguredSiteNames(settings?.operational_sites)
   const activeSites = allSites.filter((site) => activeSiteNames.includes(site.name.trim().toLowerCase()))
   const incidentRows: EligibleIncident[] = []
+  let totalEligibleIncidents = 0
   if (!assignedOnly) {
-    for (let offset = 0; ; offset += 500) {
-      const { data: page, error: incidentError } = await client.from('incidents')
-        .select('id, reference_number, title, status, is_anonymous')
-        .eq('organization_id', context.organizationId)
-        .in('status', ['submitted', 'under_review', 'investigation', 'corrective_action', 'pending_verification'])
-        .order('created_at', { ascending: false })
-        .range(offset, offset + 499)
-      if (incidentError) throw new Error('Unable to load eligible incidents for action assignment.')
-      incidentRows.push(...(page || []) as EligibleIncident[])
-      if (!page || page.length < 500) break
-    }
+    const { data: page, error: incidentError, count } = await client.from('incidents')
+      .select('id, reference_number, title, status, is_anonymous', { count: 'exact' })
+      .eq('organization_id', context.organizationId)
+      .in('status', ['submitted', 'under_review', 'investigation', 'corrective_action', 'pending_verification'])
+      .order('created_at', { ascending: false })
+      .range((incidentPage - 1) * 20, incidentPage * 20 - 1)
+    if (incidentError) throw new Error('Unable to load eligible incidents for action assignment.')
+    incidentRows.push(...(page || []) as EligibleIncident[])
+    totalEligibleIncidents = count || 0
   }
   const linkedIncidentIds = [...new Set((actions || [])
     .map((action) => (action as ActionRecord).incident_id)
@@ -208,10 +252,18 @@ export async function getActionsWorkspace(client: SupabaseClient, assignedOnly =
   return {
     ...context,
     actions: (actions || []) as ActionRecord[],
+    total: total || 0,
+    counts: {
+      total: totalActions || 0,
+      open: openActions || 0,
+      overdue: overdueActions || 0,
+      closed: closedActions || 0,
+    },
     sites: allSites,
     activeSites,
     people: (people || []) as QhsePerson[],
     eligibleIncidents,
+    totalEligibleIncidents,
     linkedIncidents,
   }
 }
@@ -301,12 +353,39 @@ export async function resolveAction(client: SupabaseClient, action: ActionRecord
 }
 
 export async function downloadQhseFile(client: SupabaseClient, path: string, filename: string) {
-  const { data, error } = await client.storage.from(bucket).download(path)
-  if (error || !data) throw new Error('Unable to download this file.')
+  const data = await loadQhseFile(client, bucket, path)
   const url = URL.createObjectURL(data)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
   link.click()
   URL.revokeObjectURL(url)
+}
+
+export async function getActionProofAttachments(
+  client: SupabaseClient,
+  actionId: string,
+): Promise<ActionProofAttachment[]> {
+  const context = await getOrganizationContext(client)
+  const { data, error } = await client
+    .from('action_resolution_attachments')
+    .select('id, storage_path, original_filename, mime_type')
+    .eq('organization_id', context.organizationId)
+    .eq('action_id', actionId)
+    .order('uploaded_at')
+  if (error) throw new Error('Unable to load resolution attachments.')
+  return (data || []).map((attachment) => ({
+    ...attachment,
+    storage_bucket: resolutionBucket,
+  })) as ActionProofAttachment[]
+}
+
+export async function loadQhseFile(
+  client: SupabaseClient,
+  storageBucket: ActionProofAttachment['storage_bucket'],
+  path: string,
+) {
+  const { data, error } = await client.storage.from(storageBucket).download(path)
+  if (error || !data) throw new Error('Unable to download this file.')
+  return data
 }

@@ -108,6 +108,17 @@ export type SafetyCompanySettings = z.infer<typeof safetyCompanySettingsSchema>
 export type SafetyDataset = {
   rows: SafetyRows
   draftTotal?: number
+  aggregateCounts?: {
+    total: number
+    open: number
+    resolved: number
+    closed: number
+    highRisk: number
+    openHighRisk: number
+    resolvedHighRisk: number
+    closedHighRisk: number
+    nearMisses: number
+  }
   incidentList?: SafetyRows['incidents']
   planningIncidents?: SafetyRows['incidents']
   planningActions?: SafetyRows['actions']

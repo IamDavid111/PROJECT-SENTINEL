@@ -1,5 +1,4 @@
 import type { Role } from '../../types'
-import type { SafetySite } from './siteSafety'
 import type { LucideIcon } from 'lucide-react'
 
 export type DashboardFilters = {
@@ -70,11 +69,9 @@ export type DashboardSnapshot = {
   siteComparison: DashboardComparisonPoint[]
   correctiveActions: CorrectiveActionPoint[]
   inspections: InspectionSummary | null
-  sites: SafetySite[]
   configuredIncidentTypes: string[]
   configuredDepartments: string[]
   configuredSites: string[]
-  hasOperationalData: boolean
 }
 
 export type DashboardPageProps = {
@@ -88,4 +85,5 @@ export type DashboardPageProps = {
   canCreateCorrectiveAction: boolean
   canStartAudit: boolean
   canViewReports: boolean
+  canViewMyWorkspace: boolean
 }

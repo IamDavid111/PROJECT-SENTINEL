@@ -9,12 +9,9 @@ Create `.env.local` in the project root:
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-public-anon-key
-VITE_MAPBOX_PUBLIC_TOKEN=your-public-mapbox-token
 ```
 
 Use only the public anon/publishable key in the frontend. Never place `SUPABASE_SERVICE_ROLE_KEY` in `.env.local` or any browser-exposed file.
-
-`VITE_MAPBOX_PUBLIC_TOKEN` is optional. Without it, the dashboard displays a safe configuration state instead of failing. Use a public Mapbox token only; never expose a secret server token.
 
 ```bash
 npm run dev
@@ -863,11 +860,12 @@ automatically. No secrets are recorded here.
 
 ### Answer evidence and transparency (Batch 11)
 
-[AnswerEvidence](src/features/ai/AnswerEvidence.tsx) presents saved source citations, answer UTC
-timestamp, authorized scope and methodology. New answers have separate observed canonical facts,
-AI interpretation, advisory recommendations and coverage/limitations sections. Risk indices are
-explicitly deterministic, not trained ML. JSON observations are validated against the shared metric
-contracts; common risk/count/category fields are formatted for readability.
+[AnswerSections](src/features/ai/AnswerEvidence.tsx) uses an explicit three-section allow-list to
+present only AI interpretation, advisory recommendations and cited QHSE knowledge. Missing or
+empty sections are omitted. The current prompt version requests only those answer fields plus
+citation IDs. Structured response metadata retains legacy observation/limitation fields as empty
+arrays/strings for backward compatibility, and operational citation IDs remain for API/audit/access
+provenance even though the supporting-record section is not rendered.
 
 - The approved [evidence migration](supabase/migrations/202610060004_ai_message_evidence.sql)
   adds structured presentation to private conversation messages and preserves it atomically with
@@ -1125,9 +1123,6 @@ Dashboard implementation files include:
 - `src/features/dashboard/dashboardService.ts`
 - `src/features/dashboard/useDashboardData.ts`
 - `src/features/dashboard/DashboardCharts.tsx`
-- `src/features/dashboard/SafetyMapCard.tsx`
-- `src/features/dashboard/AiSafetySummary.tsx`
-- `src/features/dashboard/siteSafety.ts`
 
 The `useDashboardData` hook uses stable keys containing the organization ID and filter state, caches results for 30 seconds, and refetches on window focus. The current service retrieves a limited, organization-scoped activity feed and company configuration. Operational KPI and chart datasets remain empty until their underlying modules and tables exist.
 
@@ -1225,18 +1220,6 @@ The supported roles are:
 
 The sidebar, quick actions, administration controls, and future-module routes are role-aware. Executive and field-worker experiences do not expose organization administration controls. This UI behavior supplements, but never replaces, Supabase RLS and backend authorization.
 
-## Mapbox safety map
-
-The safety map uses Mapbox only. Configure the optional public token:
-
-```env
-VITE_MAPBOX_PUBLIC_TOKEN=your-public-mapbox-token
-```
-
-Without the token, the dashboard remains usable and displays a configuration state. Without real site data, it displays a no-data state. The site status model supports `normal`, `warning`, `critical`, and `unknown`; insufficient data is never treated as normal.
-
-The status calculator is in `src/features/dashboard/siteSafety.ts`. It is designed to incorporate incident severity, overdue corrective actions, inspection findings, risk assessments, and compliance issues when those data sources exist.
-
 ## AI Safety Summary
 
 The AI Safety Summary is a foundation only. It contains sections for top risks, high-risk locations, common hazards, recommendations, and recent incident summaries, but it does not generate or claim AI insights.
@@ -1301,6 +1284,13 @@ EmailJS requires a template on every send, so the dashboard template is a thin s
 **Triple braces are mandatory.** EmailJS HTML-escapes double-brace variables by default, so `{{message}}` would show the recipient the markup as literal `<table>` and `<h1>` text. Every value interpolated into the fragment is passed through `escapeHtml` first, so the unescaped injection is limited to markup this repository generates.
 
 Because the template supplies the document, the fragment returned by `renderInviteEmail` must not include `<!DOCTYPE html>`, `<html>`, or `<body>` of its own.
+
+### Compliance reminder dispatch
+
+The daily compliance job is service-to-service and runs without browser activity. Configure
+`COMPLIANCE_REMINDER_DISPATCH_SECRET` and `COMPLIANCE_APP_URL` as Edge Function secrets. Store the
+matching dispatch secret and the deployed function URL in Supabase Vault as
+`compliance_reminder_dispatch_secret` and `compliance_reminder_dispatch_function_url`.
 
 ### Testing the email template
 

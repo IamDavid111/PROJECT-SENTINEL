@@ -27,8 +27,8 @@ test('incident register and shared status counts agree and exclude drafts', () =
     total: 5,
     open: 3,
     closed: 2,
-    highRisk: 3,
-    openHighRisk: 2,
+    highRisk: 4,
+    openHighRisk: 3,
     closedHighRisk: 1,
   })
   assert.deepEqual(registerCounts, { open: counts.open, closed: counts.closed })

@@ -1,5 +1,32 @@
 @import 'tailwindcss';
 
+.dashboard-card-hover {
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dashboard-card-hover:hover {
+    border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-line));
+    background-color: var(--color-surface-soft);
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.1);
+    transform: translateY(-1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-card-hover {
+    transition: border-color 180ms ease, background-color 180ms ease;
+  }
+
+  .dashboard-card-hover:hover {
+    transform: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    SentinelQHSE design tokens (Tailwind v4 @theme)
    Values mirror the legacy :root variables 1:1 — see rophi/UI_REVAMP.md.

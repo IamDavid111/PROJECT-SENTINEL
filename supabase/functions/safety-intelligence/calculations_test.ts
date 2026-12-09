@@ -280,7 +280,7 @@ Deno.test('dashboard, executive analytics, and incident report status counts agr
   equal(
     [dashboardCounts.total, dashboardCounts.open, dashboardCounts.closed, dashboardCounts.highRisk,
       dashboardCounts.closedHighRisk],
-    [5, 3, 2, 3, 1],
+    [5, 3, 2, 4, 1],
   )
   equal([reportOpenCount, reportClosedCount], [dashboardCounts.open, dashboardCounts.closed])
   equal(

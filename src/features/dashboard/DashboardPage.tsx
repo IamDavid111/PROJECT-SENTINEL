@@ -8,7 +8,6 @@ import { cn } from '../../lib/utils'
 import { buildDepartmentOptions, buildSeverityOptions, buildShiftOptions, buildShiftSettings, type CompanyShift } from '../../lib/companyFilterOptions'
 import { normalizeIncidentCategoryName } from '../../lib/incidentCategory'
 import { companySettingsEventMatchesOrganization, companySettingsUpdatedEvent } from '../../lib/companySettingsSync'
-import { AiSafetySummary } from './AiSafetySummary'
 import { DashboardCommandStrip, type DashboardStripStat } from './DashboardCommandStrip'
 import { DashboardFilterBar } from './DashboardFilterBar'
 import { ActionRegister, IncidentRegister } from './DashboardRegisters'
@@ -20,7 +19,6 @@ const IncidentTrendChart = lazy(() => import('./DashboardCharts').then((module) 
 const IncidentSeverityChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.IncidentSeverityChart })))
 const IncidentTypeChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.IncidentTypeChart })))
 const DashboardComparisons = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.DashboardComparisons })))
-const SafetyMapCard = lazy(() => import('./SafetyMapCard').then((module) => ({ default: module.SafetyMapCard })))
 
 const fallbackFilterOptions: DashboardFilterOptions = {
   site: ['all'],
@@ -80,8 +78,8 @@ function DashboardSkeleton() {
     <div className="grid gap-5 xl:grid-cols-12">
       <ChartSkeleton className="h-[360px] xl:col-span-7" />
       <ChartSkeleton className="h-[360px] xl:col-span-5" />
-      <ChartSkeleton className="h-[520px] xl:col-span-7" />
-      <ChartSkeleton className="h-[520px] xl:col-span-5" />
+      <ChartSkeleton className="h-[360px] xl:col-span-6" />
+      <ChartSkeleton className="h-[360px] xl:col-span-6" />
       <ChartSkeleton className="h-[300px] xl:col-span-4" />
       <ChartSkeleton className="h-[300px] xl:col-span-4" />
       <ChartSkeleton className="h-[300px] xl:col-span-4" />
@@ -90,7 +88,7 @@ function DashboardSkeleton() {
 }
 
 // This page combines the filtered metrics with filter choices from organization settings.
-export function DashboardPage({ organizationId, currentUserId, organizationName, userName, role, canCreateCorrectiveAction, supabase }: DashboardPageProps & { supabase: SupabaseClient }) {
+export function DashboardPage({ organizationId, currentUserId, organizationName, userName, role, canCreateCorrectiveAction, canViewMyWorkspace, supabase }: DashboardPageProps & { supabase: SupabaseClient }) {
   const [filters, setFilters] = useState<DashboardFilters>(defaultDashboardFilters)
   const [filterOptions, setFilterOptions] = useState<DashboardFilterOptions>(fallbackFilterOptions)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -113,6 +111,7 @@ export function DashboardPage({ organizationId, currentUserId, organizationName,
         .maybeSingle()
       if (!active) return
       if (error) {
+        console.error('Dashboard filter settings failed.', error)
         setSettingsError('Unable to load company configuration for dashboard filters.')
         setShiftSettings([])
         setFilterOptions(fallbackFilterOptions)
@@ -189,6 +188,7 @@ export function DashboardPage({ organizationId, currentUserId, organizationName,
           stats={stats}
           client={supabase}
           organizationId={organizationId}
+          canViewMyWorkspace={canViewMyWorkspace}
         />
         <DashboardFilterBar
           filters={filters}
@@ -206,7 +206,7 @@ export function DashboardPage({ organizationId, currentUserId, organizationName,
 
       {settingsError && <Alert tone="danger">{settingsError}</Alert>}
       {snapshot.isLoading && <DashboardSkeleton />}
-      {snapshot.isError && <Alert tone="danger">Unable to load dashboard data. Please try again.</Alert>}
+      {snapshot.isError && <Alert tone="danger">Unable to load dashboard data: {snapshot.error.message}</Alert>}
 
       {snapshot.data && (
         <>
@@ -220,18 +220,17 @@ export function DashboardPage({ organizationId, currentUserId, organizationName,
               <RecentIncidentsCard incidents={snapshot.data.recentIncidents} />
             </div>
 
-            <div className="min-w-0 xl:col-span-7">
-              <Suspense fallback={<ChartSkeleton className="h-[620px]" />}>
-                <SafetyMapCard sites={snapshot.data.sites} />
-              </Suspense>
-            </div>
-            <div className="grid min-w-0 gap-5 xl:col-span-5">
-              <Suspense fallback={<ChartSkeleton className="h-[280px]" />}>
-                <IncidentSeverityChart data={snapshot.data.incidentSeverity} />
-              </Suspense>
-              <Suspense fallback={<ChartSkeleton className="h-[300px]" />}>
-                <IncidentTypeChart data={snapshot.data.incidentTypes} configuredTypes={snapshot.data.configuredIncidentTypes} />
-              </Suspense>
+            <div className="grid min-w-0 gap-5 md:grid-cols-2 xl:col-span-12">
+              <div className="min-w-0">
+                <Suspense fallback={<ChartSkeleton className="h-[360px]" />}>
+                  <IncidentSeverityChart data={snapshot.data.incidentSeverity} />
+                </Suspense>
+              </div>
+              <div className="min-w-0">
+                <Suspense fallback={<ChartSkeleton className="h-[360px]" />}>
+                  <IncidentTypeChart data={snapshot.data.incidentTypes} configuredTypes={snapshot.data.configuredIncidentTypes} />
+                </Suspense>
+              </div>
             </div>
 
             <div className="min-w-0 xl:col-span-4">
@@ -252,7 +251,6 @@ export function DashboardPage({ organizationId, currentUserId, organizationName,
             </div>
           </div>
 
-          <AiSafetySummary organizationId={organizationId} role={role} hasAuthorizedQhseData={snapshot.data.hasOperationalData} />
         </>
       )}
     </div>

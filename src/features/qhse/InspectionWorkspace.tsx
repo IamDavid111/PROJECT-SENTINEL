@@ -539,7 +539,7 @@ export function InspectionWorkspace({
     ...(canCreate ? [{ id: 'log', label: 'Log inspection', content: logTab }] : []),
     { id: 'recent', label: 'Recent inspections', content: recentTab },
     ...(canViewInvestigations && organizationId
-      ? [{ id: 'investigations', label: 'Investigations', content: <InvestigationRegister client={supabase} organizationId={organizationId} /> }]
+      ? [{ id: 'investigations', label: 'Investigations', content: <InvestigationRegister client={supabase} organizationId={organizationId} canCreateAction={canManageActions} /> }]
       : []),
   ]
 

@@ -47,7 +47,7 @@ export function OrganizationManagementSystemsSection({ client, organizationId, c
         Organization and Management Systems
       </h2>
       <div className="grid gap-4 md:grid-cols-2">
-        <Card className="grid gap-3 border-brand/30 p-5 shadow-none transition-colors hover:border-brand/60">
+        <Card className="dashboard-card-hover grid gap-3 border-brand/30 p-5 shadow-none transition-colors hover:border-brand/60">
           <a href="#policy-objectives-register" className="group grid gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
             <span className="flex items-center justify-between gap-3">
               <span className="text-base font-semibold text-foreground group-hover:underline group-hover:underline-offset-4">Policy and Objectives</span>
@@ -60,7 +60,7 @@ export function OrganizationManagementSystemsSection({ client, organizationId, c
           </a>
         </Card>
 
-        <Card className="grid gap-3 border-caution/40 p-5 shadow-none transition-colors hover:border-caution">
+        <Card className="dashboard-card-hover grid gap-3 border-caution/40 p-5 shadow-none transition-colors hover:border-caution">
           <a href="#legal-compliance-obligations-register" className="group grid gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-caution/50">
             <span className="flex items-center justify-between gap-3">
               <span className="text-base font-semibold text-foreground group-hover:underline group-hover:underline-offset-4">{complianceLabel}</span>

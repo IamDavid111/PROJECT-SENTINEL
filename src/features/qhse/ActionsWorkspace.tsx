@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { Alert, Button, Dialog, Field, FileUpload, FilterBar, Icon, PageHeader, SegmentedControl, Select, Textarea, buttonVariants } from '../../components/ui'
+import { Alert, Button, Dialog, Field, FileUpload, FilterBar, Icon, PageHeader, Pagination, SegmentedControl, Select, Textarea, buttonVariants } from '../../components/ui'
 import type { FileUploadItem } from '../../components/ui'
-import { createAction, downloadQhseFile, getActionsWorkspace, resolveAction, reassignAction, validateQhseFile } from './inspectionActionService'
-import type { ActionRecord, ActionType, EligibleIncident, QhsePerson, QhseSite } from './inspectionActionService'
+import { createAction, getActionProofAttachments, getActionsWorkspace, loadQhseFile, resolveAction, reassignAction, validateQhseFile } from './inspectionActionService'
+import type { ActionProofAttachment, ActionRecord, ActionType, EligibleIncident, QhsePerson, QhseSite } from './inspectionActionService'
 import { ActionCreateForm } from './ActionCreateForm'
 import { ActionRegister } from './ActionRegister'
 import { ActionSuccessModal } from './ActionSuccessModal'
 import { companySettingsEventMatchesOrganization, companySettingsUpdatedEvent } from '../../lib/companySettingsSync'
+import type { DocumentViewerFile } from '../../components/ui/document-viewer-dialog'
+
+const DocumentViewerDialog = lazy(() => import('../../components/ui/document-viewer-dialog'))
 
 function localDateTime() {
   const date = new Date(Date.now() + 24 * 60 * 60 * 1000)
@@ -36,24 +39,63 @@ function SummaryStat({ label, value, tone }: { label: string; value: string; ton
   )
 }
 
+type ActionPrefill = {
+  token: string
+  incidentId: string
+  incidentReference: string
+  incidentTitle: string | null
+  description: string
+  type: ActionType
+}
+
+function readActionPrefill(): ActionPrefill | null {
+  const token = new URLSearchParams(window.location.hash.split('?')[1] || '').get('prefill')
+  if (!token || !/^[\da-f-]{36}$/i.test(token)) return null
+  const raw = sessionStorage.getItem(`investigation-action:${token}`)
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>
+    if (!/^[\da-f-]{36}$/i.test(String(value.incidentId || '')) || typeof value.description !== 'string') return null
+    const type = value.type === 'preventive' ? 'preventive' : 'corrective'
+    return {
+      token,
+      incidentId: String(value.incidentId),
+      incidentReference: typeof value.incidentReference === 'string' ? value.incidentReference : '',
+      incidentTitle: typeof value.incidentTitle === 'string' ? value.incidentTitle : null,
+      description: value.description,
+      type,
+    }
+  } catch {
+    return null
+  }
+}
+
 export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, showInspectionBack = false, canViewAllAssignedActions = false }: { supabase: SupabaseClient; canManage: boolean; assignedOnly?: boolean; showInspectionBack?: boolean; canViewAllAssignedActions?: boolean }) {
   const queryClient = useQueryClient()
+  const [actionPrefill] = useState(readActionPrefill)
   const [actions, setActions] = useState<ActionRecord[]>([])
+  const [totalActions, setTotalActions] = useState(0)
+  const [actionCounts, setActionCounts] = useState({ total: 0, open: 0, overdue: 0, closed: 0 })
   const [sites, setSites] = useState<QhseSite[]>([])
   const [activeSites, setActiveSites] = useState<QhseSite[]>([])
   const [people, setPeople] = useState<QhsePerson[]>([])
   const [eligibleIncidents, setEligibleIncidents] = useState<EligibleIncident[]>([])
+  const [totalEligibleIncidents, setTotalEligibleIncidents] = useState(0)
+  const [incidentPage, setIncidentPage] = useState(1)
   const [linkedIncidents, setLinkedIncidents] = useState<EligibleIncident[]>([])
   const [organizationId, setOrganizationId] = useState('')
   const [currentUserId, setCurrentUserId] = useState('')
-  const [type, setType] = useState<ActionType>('corrective')
-  const [incidentId, setIncidentId] = useState('')
-  const [description, setDescription] = useState('')
+  const [type, setType] = useState<ActionType>(() => actionPrefill?.type || 'corrective')
+  const [incidentId, setIncidentId] = useState(() => actionPrefill?.incidentId || '')
+  const [description, setDescription] = useState(() => actionPrefill?.description || '')
   const [siteId, setSiteId] = useState('')
   const [assigneeId, setAssigneeId] = useState('')
   const [dueAt, setDueAt] = useState(localDateTime)
   const [resolutionAction, setResolutionAction] = useState<string | null>(null)
   const [proofAction, setProofAction] = useState<ActionRecord | null>(null)
+  const [proofAttachments, setProofAttachments] = useState<ActionProofAttachment[]>([])
+  const [proofDocument, setProofDocument] = useState<DocumentViewerFile | null>(null)
+  const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null)
   const [resolutionNotes, setResolutionNotes] = useState('')
   const [proofFile, setProofFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
@@ -65,37 +107,52 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
   const [loadedOrganizationActionsView, setLoadedOrganizationActionsView] = useState(false)
   const [actionTypeFilter, setActionTypeFilter] = useState<'all' | ActionType>('all')
   const [actionStatusFilter, setActionStatusFilter] = useState<'all' | 'open' | 'overdue' | 'closed'>('all')
+  const [page, setPage] = useState(1)
   const [successModalOpen, setSuccessModalOpen] = useState(false)
   const [createdActionId, setCreatedActionId] = useState<string | null>(null)
   const submitInProgress = useRef(false)
 
+  useEffect(() => {
+    if (actionPrefill) sessionStorage.removeItem(`investigation-action:${actionPrefill.token}`)
+  }, [actionPrefill])
+
+  useEffect(() => () => {
+    if (proofDocument) URL.revokeObjectURL(proofDocument.url)
+  }, [proofDocument])
+
   const refresh = useCallback(async () => {
-    const data = await getActionsWorkspace(supabase, assignedOnly, assignedOnly && organizationActionsView)
+    const data = await getActionsWorkspace(supabase, assignedOnly, assignedOnly && organizationActionsView, page, 20, actionTypeFilter, actionStatusFilter, incidentPage)
     setOrganizationId(data.organizationId)
     setCurrentUserId(data.userId)
     setActions(data.actions)
+    setTotalActions(data.total)
+    setActionCounts(data.counts)
     setSites(data.sites)
     setActiveSites(data.activeSites)
     setPeople(data.people)
     setEligibleIncidents(data.eligibleIncidents)
+    setTotalEligibleIncidents(data.totalEligibleIncidents)
     setLinkedIncidents(data.linkedIncidents)
     setLoadedOrganizationActionsView(organizationActionsView)
     setSiteId((current) => current || data.activeSites[0]?.id || '')
     setAssigneeId((current) => current || data.people[0]?.id || '')
-  }, [supabase, assignedOnly, organizationActionsView])
+  }, [supabase, assignedOnly, organizationActionsView, page, actionTypeFilter, actionStatusFilter, incidentPage])
 
   useEffect(() => {
     let active = true
-    void getActionsWorkspace(supabase, assignedOnly, assignedOnly && organizationActionsView).then((data) => {
+    void getActionsWorkspace(supabase, assignedOnly, assignedOnly && organizationActionsView, page, 20, actionTypeFilter, actionStatusFilter, incidentPage).then((data) => {
       if (!active) return
       setError('')
       setOrganizationId(data.organizationId)
       setCurrentUserId(data.userId)
       setActions(data.actions)
+      setTotalActions(data.total)
+      setActionCounts(data.counts)
       setSites(data.sites)
       setActiveSites(data.activeSites)
       setPeople(data.people)
       setEligibleIncidents(data.eligibleIncidents)
+      setTotalEligibleIncidents(data.totalEligibleIncidents)
       setLinkedIncidents(data.linkedIncidents)
       setLoadedOrganizationActionsView(organizationActionsView)
       setSiteId(data.activeSites[0]?.id || '')
@@ -107,7 +164,7 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
       }
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [assignedOnly, organizationActionsView, supabase])
+  }, [assignedOnly, organizationActionsView, page, actionTypeFilter, actionStatusFilter, incidentPage, supabase])
 
   useEffect(() => {
     if (!organizationId) return
@@ -125,6 +182,48 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  const visibleProofAttachments: ActionProofAttachment[] = proofAction
+    ? proofAttachments.length
+      ? proofAttachments
+      : proofAction.proof_storage_path && proofAction.proof_file_name
+        ? [{
+            id: `legacy:${proofAction.id}`,
+            storage_path: proofAction.proof_storage_path,
+            original_filename: proofAction.proof_file_name,
+            mime_type: proofAction.proof_file_type || '',
+            storage_bucket: 'incident-evidence',
+          }]
+        : []
+    : []
+
+  const openProof = (action: ActionRecord) => {
+    setProofAction(action)
+    setProofAttachments([])
+    setProofDocument(null)
+    void getActionProofAttachments(supabase, action.id)
+      .then(setProofAttachments)
+      .catch((caught: unknown) => {
+        console.warn('Unable to load action proof attachments.', caught)
+      })
+  }
+
+  const viewProofAttachment = async (attachment: ActionProofAttachment) => {
+    setOpeningAttachmentId(attachment.id)
+    setError('')
+    try {
+      const blob = await loadQhseFile(supabase, attachment.storage_bucket, attachment.storage_path)
+      setProofDocument({
+        url: URL.createObjectURL(blob),
+        filename: attachment.original_filename,
+        mimeType: attachment.mime_type || blob.type || null,
+      })
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Unable to open the attachment.')
+    } finally {
+      setOpeningAttachmentId(null)
+    }
+  }
 
   const finishMutation = async (successMessage: string) => {
     await refresh()
@@ -221,13 +320,7 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
 
   const workspaceLoading = loading || (assignedOnly && canViewAllAssignedActions && loadedOrganizationActionsView !== organizationActionsView)
   const requestedActionId = new URLSearchParams(window.location.hash.split('?')[1] || '').get('action')
-  const filteredActions = actions.filter((action) => {
-    if (actionTypeFilter !== 'all' && action.type !== actionTypeFilter) return false
-    if (actionStatusFilter === 'open') return action.status === 'open'
-    if (actionStatusFilter === 'overdue') return action.status === 'open' && new Date(action.due_at).getTime() < currentTime
-    if (actionStatusFilter === 'closed') return action.status === 'resolved'
-    return true
-  })
+  const filteredActions = actions
   useEffect(() => {
     if (workspaceLoading && assignedOnly) return
     if (requestedActionId && actions.some((action) => action.id === requestedActionId)) {
@@ -247,9 +340,9 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
     window.location.replace(url.toString())
   }
 
-  const openCount = actions.filter((action) => action.status === 'open').length
-  const overdueCount = actions.filter((action) => action.status === 'open' && new Date(action.due_at).getTime() < currentTime).length
-  const closedCount = actions.filter((action) => action.status === 'resolved').length
+  const openCount = actionCounts.open
+  const overdueCount = actionCounts.overdue
+  const closedCount = actionCounts.closed
 
   return (
     <div className="grid gap-5">
@@ -278,7 +371,7 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
 
       <section className="border-y border-line">
         <div className="grid grid-cols-2 gap-4 py-4 sm:grid-cols-4">
-          <SummaryStat label="Actions" value={String(actions.length)} />
+          <SummaryStat label="Actions" value={String(actionCounts.total)} />
           <SummaryStat label="Open" value={String(openCount)} />
           <SummaryStat label="Overdue" value={String(overdueCount)} tone={overdueCount ? 'danger' : undefined} />
           <SummaryStat label="Closed" value={String(closedCount)} />
@@ -302,6 +395,14 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
           sites={activeSites}
           people={people}
           eligibleIncidents={eligibleIncidents}
+          prefillIncident={actionPrefill ? {
+            id: actionPrefill.incidentId,
+            reference_number: actionPrefill.incidentReference,
+            title: actionPrefill.incidentTitle || 'Linked investigation incident',
+          } : null}
+          incidentPage={incidentPage}
+          totalEligibleIncidents={totalEligibleIncidents}
+          onIncidentPageChange={setIncidentPage}
           busy={busy}
           loading={loading}
           onSubmit={(event) => void submit(event)}
@@ -311,13 +412,14 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-semibold tracking-tight text-foreground">{assignedOnly ? 'My assigned actions' : 'Action register'}</h2>
-          <p className="text-sm text-muted">{filteredActions.length} of {actions.length} actions</p>
+          <p className="text-sm text-muted">{filteredActions.length} of {totalActions} matching actions</p>
         </div>
         {assignedOnly && canViewAllAssignedActions && (
           <SegmentedControl
             label="Assigned action view"
             value={organizationActionsView ? 'organization' : 'mine'}
             onChange={(value) => {
+              setPage(1)
               setOrganizationActionsView(value === 'organization')
               setResolutionAction(null)
             }}
@@ -327,10 +429,10 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
       </div>
 
       <FilterBar
-        actions={<Button variant="ghost" size="sm" onClick={() => { setActionTypeFilter('all'); setActionStatusFilter('all') }}>Reset filters</Button>}
+        actions={<Button variant="ghost" size="sm" onClick={() => { setPage(1); setActionTypeFilter('all'); setActionStatusFilter('all') }}>Reset filters</Button>}
       >
         <FilterField label="Action type">
-          <Select value={actionTypeFilter} onChange={(event) => setActionTypeFilter(event.target.value as 'all' | ActionType)}>
+          <Select value={actionTypeFilter} onChange={(event) => { setPage(1); setActionTypeFilter(event.target.value as 'all' | ActionType) }}>
             <option value="all">All action types</option>
             <option value="corrective">Corrective actions</option>
             <option value="preventive">Preventive actions</option>
@@ -338,7 +440,7 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
           </Select>
         </FilterField>
         <FilterField label="Action status">
-          <Select value={actionStatusFilter} onChange={(event) => setActionStatusFilter(event.target.value as 'all' | 'open' | 'overdue' | 'closed')}>
+          <Select value={actionStatusFilter} onChange={(event) => { setPage(1); setActionStatusFilter(event.target.value as 'all' | 'open' | 'overdue' | 'closed') }}>
             <option value="all">All statuses</option>
             <option value="open">Open actions</option>
             <option value="overdue">Overdue actions</option>
@@ -365,12 +467,22 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
           setError('')
         }}
         onReassign={(action, nextAssigneeId) => void reassign(action, nextAssigneeId)}
-        onViewProof={(action) => setProofAction(action)}
+        onViewProof={openProof}
+      />
+      <Pagination
+        page={page}
+        totalPages={Math.max(1, Math.ceil(totalActions / 20))}
+        total={totalActions}
+        itemLabel="actions"
+        onPageChange={setPage}
       />
 
       <Dialog
         open={Boolean(proofAction)}
-        onClose={() => setProofAction(null)}
+        onClose={() => {
+          setProofAction(null)
+          setProofDocument(null)
+        }}
         title="Resolution proof"
         description={proofAction?.description}
         className="sm:max-w-xl"
@@ -390,28 +502,54 @@ export function ActionsWorkspace({ supabase, canManage, assignedOnly = false, sh
               <dd className="text-foreground">{proofAction.resolved_at ? new Date(proofAction.resolved_at).toLocaleString() : 'Not recorded'}</dd>
             </div>
             <div className="grid gap-0.5 sm:col-span-2">
-              <dt className="text-xs text-muted">Attachment</dt>
-              <dd className="truncate text-foreground">{proofAction.proof_file_name || 'No attachment'}</dd>
+              <dt className="text-xs text-muted">Attachments</dt>
+              <dd className="grid gap-2 text-foreground">
+                {visibleProofAttachments.length
+                  ? visibleProofAttachments.map((attachment) => (
+                      <div key={attachment.id} className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 truncate text-sm">{attachment.original_filename}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          loading={openingAttachmentId === attachment.id}
+                          onClick={() => void viewProofAttachment(attachment)}
+                        >
+                          View
+                        </Button>
+                      </div>
+                    ))
+                  : <span className="text-muted">No attachment</span>}
+              </dd>
             </div>
           </dl>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-            <Button type="button" variant="outline" size="sm" onClick={() => setProofAction(null)}>Close</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              setProofAction(null)
+              setProofDocument(null)
+            }}>Close</Button>
             <Button
               type="button"
               size="sm"
-              disabled={!proofAction.proof_storage_path || !proofAction.proof_file_name}
-              onClick={() => {
-                if (!proofAction.proof_storage_path || !proofAction.proof_file_name) return
-                void downloadQhseFile(supabase, proofAction.proof_storage_path, proofAction.proof_file_name).catch((downloadError: unknown) => {
-                  setError(downloadError instanceof Error ? downloadError.message : 'Unable to download proof.')
-                })
-              }}
+              disabled={!visibleProofAttachments[0]}
+              loading={Boolean(visibleProofAttachments[0] && openingAttachmentId === visibleProofAttachments[0].id)}
+              onClick={() => visibleProofAttachments[0] && void viewProofAttachment(visibleProofAttachments[0])}
             >
-              Download attachment
+              View attachment
             </Button>
           </div>
         </div>}
       </Dialog>
+
+      {proofDocument && (
+        <Suspense fallback={null}>
+          <DocumentViewerDialog
+            file={proofDocument}
+            onClose={() => setProofDocument(null)}
+            description="Action resolution attachment"
+          />
+        </Suspense>
+      )}
 
       <Dialog
         open={Boolean(resolutionTarget)}

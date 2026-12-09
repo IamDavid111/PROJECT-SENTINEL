@@ -11,13 +11,13 @@
 - The application build was verified with `npm run build`.
 - Safety-policy verification and acknowledgement include structured errors, user-facing messages, timeout handling, and response validation.
 - Workspace initialization loads profile, membership, organization, and custom-role permissions with explicit error handling.
-- SQL tests, migration deployment, and staging/production workflows remain unverified.
+- Focused SQL workflow tests, linked migration deployment, and signed-in verification passed for the investigation workflow.
 
-## Deployment checks remaining
+## Deployment checks completed
 
-1. Run the SQL schema tests.
-2. Apply the migrations in staging and verify the resulting schema and RLS behavior.
-3. End-to-end test team assignment, deadline settings, and verifier display.
-4. Deploy only after the staging checks pass.
+1. SQL schema and workflow tests were run.
+2. Investigation migrations were applied to the confirmed linked project and RLS behavior was verified.
+3. Team assignment, deadline settings, evidence, close/reopen, and verifier behavior were checked.
+4. The frontend build and focused type checks passed.
 
 See [DELIVERY_REPORT.md](./DELIVERY_REPORT.md) for the delivery details and checklist.

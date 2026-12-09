@@ -14,7 +14,7 @@ function formatIncidentDate(value: string | null) {
 /** The handover list: latest incidents, their severity and current status. */
 export function RecentIncidentsCard({ incidents }: { incidents: DashboardIncident[] }) {
   return (
-    <Card className="flex h-full flex-col shadow-none">
+    <Card className="dashboard-card-hover flex h-full flex-col shadow-none">
       <div className="flex items-start justify-between gap-3 p-5 pb-2">
         <div>
           <h3 className="font-display text-base font-semibold text-foreground">Recent incidents</h3>

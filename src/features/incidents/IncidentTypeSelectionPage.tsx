@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { Alert, Badge, Button, Card, DetailList, EmptyState, Icon, PageHeader, Skeleton, buttonVariants } from '../../components/ui'
+import { incidentReportingReasons } from '../../app/messages'
 import type { IconName } from '../../lib/icons'
 import type { Role } from '../../types'
 import { companySettingsEventMatchesOrganization, companySettingsUpdatedEvent } from '../../lib/companySettingsSync'
@@ -64,6 +65,7 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
   const [selectedCategory, setSelectedCategory] = useState<string>('')
   const [selectedEnvironmentalImpact, setSelectedEnvironmentalImpact] = useState<boolean>(initialType === 'environmental_incident')
   const [isFormOpen, setIsFormOpen] = useState(false)
+  const [reportingReasonsOpen, setReportingReasonsOpen] = useState(false)
   const draft = useIncident(supabase, draftId || null)
   const [configuredCategories, setConfiguredCategories] = useState<string[]>([])
   const [offlineDrafts, setOfflineDrafts] = useState<AnonymousDraftQueueItem[]>([])
@@ -236,116 +238,149 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
       <PageHeader
         eyebrow="Report incident"
         title="What would you like to report?"
-        description={<><span className="block text-foreground">Reporting helps us fix problems and keep everyone safe. This is not about blame.</span><span className="block">Select the report type or a quick field event. Each selection pre-fills the report.</span></>}
+        description={
+          <>
+            <button
+              type="button"
+              className={`group flex min-h-11 w-full max-w-2xl cursor-pointer items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-foreground transition-colors duration-150 motion-reduce:transition-none active:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 sm:hover:border-brand/25 sm:hover:bg-brand/5 ${reportingReasonsOpen ? 'border-brand/30 bg-brand/10' : 'border-line/70 bg-surface-soft sm:border-transparent sm:bg-transparent'}`}
+              aria-expanded={reportingReasonsOpen}
+              aria-controls="incident-reporting-reasons"
+              onClick={() => setReportingReasonsOpen((open) => !open)}
+            >
+              <span>Reporting helps us fix problems and keep everyone safe. This is not about blame.</span>
+              <span className={`workspace-account-chevron mt-0.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:translate-x-0 motion-reduce:transition-none${reportingReasonsOpen ? ' open' : ''}`} aria-hidden="true">
+                <Icon name="chevronRight" size={14} />
+              </span>
+            </button>
+            <span className="block">Select the report type or a quick field event. Each selection pre-fills the report.</span>
+          </>
+        }
         actions={<a href="#my-reports" className={buttonVariants({ variant: 'outline', size: 'sm' })}>My reports</a>}
       />
 
-      {offlineError && <Alert tone="danger">{offlineError}</Alert>}
-      {offlineDrafts.length > 0 && (
-        <Card className="p-5 shadow-none">
-          <h2 className="font-display text-base font-semibold">Anonymous drafts on this device</h2>
-          <p className="mt-1 text-sm text-muted">Only drafts belonging to your verified account are shown.</p>
-          <div className="mt-3 grid gap-2">
-            {offlineDrafts.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-3">
-                <span className="text-sm">{item.input.title || 'Untitled draft'} · {item.pending ? 'Pending sync' : 'Synced'}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => void resumeOfflineDraft(item.id)}>Resume</Button>
-              </div>
+      {reportingReasonsOpen && (
+        <Card id="incident-reporting-reasons" className="max-w-3xl p-5 shadow-none sm:p-6">
+          <h2 className="font-display text-lg font-semibold text-foreground">{incidentReportingReasons.heading}</h2>
+          <ol className="mt-5 grid list-none gap-5">
+            {incidentReportingReasons.items.map((item, index) => (
+              <li key={item.title} className="grid gap-1.5 text-sm leading-relaxed">
+                <h3 className="font-semibold text-foreground">{index + 1}. {item.title}</h3>
+                <p className="text-muted">{item.description}</p>
+              </li>
             ))}
-          </div>
+          </ol>
+          <p className="mt-6 text-sm italic text-foreground">{incidentReportingReasons.closingNote}</p>
         </Card>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="grid gap-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {allowedTypes.map((type) => {
-              const detail = reportTypeDetails[type]
-              const selected = selectedType === type && !selectedQuickId
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => handleSelectReportType(type)}
-                  aria-pressed={selected}
-                  className={`flex items-start gap-3 rounded-card border p-4 text-left transition-colors ${selected ? 'border-brand bg-brand/5' : 'border-line bg-surface hover:border-brand/40'}`}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-                    <Icon name={detail.icon} size={20} />
-                  </span>
-                  <span className="grid min-w-0 gap-0.5">
-                    <strong className="text-sm font-semibold text-foreground">{detail.label}</strong>
-                    <span className="text-xs leading-relaxed text-muted">{detail.description}</span>
-                  </span>
-                  <span className={`ml-auto mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-brand bg-brand text-white' : 'border-line'}`} aria-hidden="true">
-                    {selected && <Icon name="check" size={10} />}
-                  </span>
-                </button>
-              )
-            })}
+      <div className={reportingReasonsOpen ? 'hidden' : 'contents'}>
+        {offlineError && <Alert tone="danger">{offlineError}</Alert>}
+        {offlineDrafts.length > 0 && (
+          <Card className="p-5 shadow-none">
+            <h2 className="font-display text-base font-semibold">Anonymous drafts on this device</h2>
+            <p className="mt-1 text-sm text-muted">Only drafts belonging to your verified account are shown.</p>
+            <div className="mt-3 grid gap-2">
+              {offlineDrafts.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3">
+                  <span className="text-sm">{item.input.title || 'Untitled draft'} · {item.pending ? 'Pending sync' : 'Synced'}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void resumeOfflineDraft(item.id)}>Resume</Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid gap-5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {allowedTypes.map((type) => {
+                const detail = reportTypeDetails[type]
+                const selected = selectedType === type && !selectedQuickId
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => handleSelectReportType(type)}
+                    aria-pressed={selected}
+                    className={`flex items-start gap-3 rounded-card border p-4 text-left transition-colors ${selected ? 'border-brand bg-brand/5' : 'border-line bg-surface hover:border-brand/40'}`}
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                      <Icon name={detail.icon} size={20} />
+                    </span>
+                    <span className="grid min-w-0 gap-0.5">
+                      <strong className="text-sm font-semibold text-foreground">{detail.label}</strong>
+                      <span className="text-xs leading-relaxed text-muted">{detail.description}</span>
+                    </span>
+                    <span className={`ml-auto mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-brand bg-brand text-white' : 'border-line'}`} aria-hidden="true">
+                      {selected && <Icon name="check" size={10} />}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {quickIncidentOptions.length > 0 && (
+              <Card className="p-5 shadow-none">
+                <div className="grid gap-0.5">
+                  <h2 className="font-display text-base font-semibold text-foreground">Quick classifications</h2>
+                  <p className="text-sm text-muted">Optional. Selecting one pre-fills the incident category.</p>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {quickIncidentOptions.map((option) => {
+                    const selected = selectedQuickId === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => handleSelectQuickOption(option)}
+                        aria-pressed={selected}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${selected ? 'border-brand bg-brand/10 text-brand-dark' : 'border-line bg-surface text-muted hover:text-foreground'}`}
+                      >
+                        {option.title}
+                      </button>
+                    )
+                  })}
+                </div>
+              </Card>
+            )}
           </div>
 
-          {quickIncidentOptions.length > 0 && (
-            <Card className="p-5 shadow-none">
-              <div className="grid gap-0.5">
-                <h2 className="font-display text-base font-semibold text-foreground">Quick classifications</h2>
-                <p className="text-sm text-muted">Optional. Selecting one pre-fills the incident category.</p>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {quickIncidentOptions.map((option) => {
-                  const selected = selectedQuickId === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => handleSelectQuickOption(option)}
-                      aria-pressed={selected}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${selected ? 'border-brand bg-brand/10 text-brand-dark' : 'border-line bg-surface text-muted hover:text-foreground'}`}
-                    >
-                      {option.title}
-                    </button>
-                  )
-                })}
-              </div>
-            </Card>
-          )}
+          <Card className="sticky top-24 hidden h-fit p-5 shadow-none lg:block">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Your report</span>
+              <Badge tone="neutral">Selection</Badge>
+            </div>
+            <div className="mt-3 grid gap-1">
+              <h2 className="font-display text-lg font-semibold tracking-tight text-foreground">{selectedTitle}</h2>
+              <p className="text-sm text-muted">{selectedDetail?.description || 'Choose a report type to continue.'}</p>
+            </div>
+            <DetailList
+              className="mt-4"
+              columns={1}
+              items={[
+                { label: 'Report type', value: selectedDetail?.label || 'Not selected' },
+                { label: 'Category', value: selectedCategory || 'Not set' },
+                { label: 'Reporting as', value: role },
+              ]}
+            />
+            <div className="mt-5 grid gap-2">
+              <Button onClick={continueToReport} disabled={!selectedType}>
+                Continue to report <Icon name="arrowRight" size={15} />
+              </Button>
+              <a href="#dashboard" className={buttonVariants({ variant: 'outline', size: 'sm' })}>Cancel</a>
+            </div>
+          </Card>
         </div>
 
-        <Card className="sticky top-24 hidden h-fit p-5 shadow-none lg:block">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Your report</span>
-            <Badge tone="neutral">Selection</Badge>
+        <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface/95 p-3 backdrop-blur lg:hidden">
+          <div className="grid min-w-0 gap-0.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Selected</span>
+            <strong className="truncate text-sm font-medium text-foreground">{selectedTitle}</strong>
           </div>
-          <div className="mt-3 grid gap-1">
-            <h2 className="font-display text-lg font-semibold tracking-tight text-foreground">{selectedTitle}</h2>
-            <p className="text-sm text-muted">{selectedDetail?.description || 'Choose a report type to continue.'}</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <a href="#dashboard" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>Cancel</a>
+            <Button size="sm" onClick={continueToReport} disabled={!selectedType}>Continue</Button>
           </div>
-          <DetailList
-            className="mt-4"
-            columns={1}
-            items={[
-              { label: 'Report type', value: selectedDetail?.label || 'Not selected' },
-              { label: 'Category', value: selectedCategory || 'Not set' },
-              { label: 'Reporting as', value: role },
-            ]}
-          />
-          <div className="mt-5 grid gap-2">
-            <Button onClick={continueToReport} disabled={!selectedType}>
-              Continue to report <Icon name="arrowRight" size={15} />
-            </Button>
-            <a href="#dashboard" className={buttonVariants({ variant: 'outline', size: 'sm' })}>Cancel</a>
-          </div>
-        </Card>
-      </div>
-
-      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface/95 p-3 backdrop-blur lg:hidden">
-        <div className="grid min-w-0 gap-0.5">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Selected</span>
-          <strong className="truncate text-sm font-medium text-foreground">{selectedTitle}</strong>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <a href="#dashboard" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>Cancel</a>
-          <Button size="sm" onClick={continueToReport} disabled={!selectedType}>Continue</Button>
         </div>
       </div>
     </div>

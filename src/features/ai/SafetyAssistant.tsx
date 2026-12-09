@@ -6,7 +6,7 @@ import { Alert, Button, Card, Icon, PageHeader, Spinner, Textarea } from '../../
 import { cn } from '../../lib/utils'
 import { createAiSession, getAiSession, listAiSessions, sendSafetyCopilotMessage } from './aiService'
 import { AssistantConversation, assistantStarterPrompts } from './assistantConversation'
-import { AnswerEvidence, AnswerSections } from './AnswerEvidence'
+import { AnswerSections } from './AnswerEvidence'
 
 export function SafetyAssistant({ client, scope, snapshot, canViewKnowledge = false }: {
   client: SupabaseClient
@@ -144,14 +144,11 @@ export function SafetyAssistant({ client, scope, snapshot, canViewKnowledge = fa
               <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-brand">
                 {message.role === 'user' ? 'You' : <><Icon name="aiAssistant" size={14} />Safety Copilot · Advisory</>}
               </div>
-              {message.role === 'assistant' && message.evidence?.presentation
-                ? <AnswerSections evidence={message.evidence} />
-                : <p className="whitespace-pre-wrap text-sm text-foreground">{message.content}</p>}
-              {message.role === 'assistant' && message.evidence && !message.evidence.presentation
-                && <p className="mt-2 text-xs text-muted">Older answer: original text retained. Structured sections were not saved; citations below come only from validated server metadata.</p>}
-              {message.role === 'assistant' && (message.evidence
-                ? <AnswerEvidence client={client} scope={scope} evidence={message.evidence} />
-                : <p className="mt-2 text-xs text-muted">Validated evidence metadata is unavailable for this answer. No source links are inferred from its text.</p>)}
+              {message.role === 'assistant' && message.evidence
+                ? <AnswerSections client={client} scope={scope} evidence={message.evidence} />
+                : message.role === 'user'
+                  ? <p className="whitespace-pre-wrap text-sm text-foreground">{message.content}</p>
+                  : null}
               {message.status === 'failed' && <p className="mt-2 text-xs text-danger">Request failed. No assistant answer was saved for this turn.</p>}
               {message.status === 'pending' && <p className="mt-2 text-xs text-caution">Completion not yet recorded. Refresh conversations to check the request status.</p>}
             </article>

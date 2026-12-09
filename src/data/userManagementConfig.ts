@@ -112,6 +112,8 @@ export const USER_MANAGEMENT_PERMISSION_CATALOG = [
   { key: 'manage_policy_objectives', label: 'Manage Policy and Objectives', description: 'Allows creating, editing, replacing documents for, and deleting organizational HSSE policies and objectives.', group: 'Administration' },
   { key: 'view_legal_compliance_register', label: 'View Legal and Compliance Register', description: 'Allows access to the organization Legal and Compliance Obligations Register.', group: 'Administration' },
   { key: 'manage_legal_compliance_obligations', label: 'Manage Legal and Compliance Obligations', description: 'Allows creating, editing, document uploads, renewal, and deletion of organization compliance obligations.', group: 'Administration' },
+  { key: 'update_compliance', label: 'Update compliance', description: 'Allows updating existing compliance obligations, responsible persons, and renewal evidence.', group: 'Administration' },
+  { key: 'approve_lessons_learned', label: 'Lessons Learned approval', description: 'Allows approving, rejecting, unpublishing, and editing Lessons Learned records.', group: 'Administration' },
 ] as const satisfies readonly PermissionDefinition[]
 
 export type PermissionKey = typeof USER_MANAGEMENT_PERMISSION_CATALOG[number]['key']

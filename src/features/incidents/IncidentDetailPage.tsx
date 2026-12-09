@@ -41,11 +41,12 @@ import { formatDate, formatLabel } from './incidentDetailFormatting'
 
 // This screen brings together the incident record, its activity history, and its evidence files.
 // Closure evidence is read separately so older records are not given invented closure details.
-export function IncidentDetailPage({ supabase, incidentId, canClose = false, canReopen = false }: {
+export function IncidentDetailPage({ supabase, incidentId, canClose = false, canReopen = false, canCreateAction = false }: {
   supabase: SupabaseClient
   incidentId: string | null
   canClose?: boolean
   canReopen?: boolean
+  canCreateAction?: boolean
 }) {
   const queryClient = useQueryClient()
   const incident = useIncident(supabase, incidentId)
@@ -484,6 +485,7 @@ export function IncidentDetailPage({ supabase, incidentId, canClose = false, can
           client={supabase}
           investigationId={investigation.data.id}
           onClose={() => setInvestigationOpen(false)}
+          canCreateAction={canCreateAction}
           onVerificationViewed={data.status === 'pending_verification'
             ? () => setViewedIncidentId(incidentId)
             : undefined}

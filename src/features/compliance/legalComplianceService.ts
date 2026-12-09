@@ -21,6 +21,8 @@ export interface LegalComplianceObligation {
   deleted_at: string | null
   active_version: LegalComplianceVersion
   versions: LegalComplianceVersion[]
+  responsible_persons: ComplianceResponsiblePerson[]
+  escalation_contact: ComplianceEscalationContact | null
 }
 
 export interface LegalComplianceVersion {
@@ -63,6 +65,55 @@ export interface ComplianceDocumentInput {
   size: number
 }
 
+export interface CompliancePlatformUser {
+  id: string
+  full_name: string
+  email: string
+}
+
+export interface ComplianceResponsiblePerson {
+  id: string
+  compliance_id: string
+  user_id: string | null
+  name: string
+  email: string
+  created_at: string
+}
+
+export interface ComplianceEscalationContact {
+  compliance_id: string
+  user_id: string | null
+  name: string | null
+  email: string | null
+}
+
+export interface ComplianceContactInput {
+  user_id: string | null
+  name: string
+  email: string
+}
+
+export interface ComplianceEmailLogEntry {
+  id: string
+  compliance_id: string
+  obligation_name: string
+  recipient_name: string
+  recipient_email: string
+  milestone: string
+  type: 'reminder' | 'escalation'
+  sent_at: string
+  status: 'sent' | 'failed' | 'bounced'
+  error_message: string | null
+  total_count: number
+}
+
+export interface ComplianceEmailLogFilters {
+  complianceId: string | null
+  personQuery: string
+  dateFrom: string
+  dateTo: string
+}
+
 export type ComplianceExpiryState = 'no_expiry' | 'valid' | 'expiring_soon' | 'expired'
 
 export interface LegalComplianceSummary {
@@ -73,6 +124,8 @@ export interface LegalComplianceSummary {
 }
 
 export const legalComplianceSummaryUpdatedEvent = 'legal-compliance-summary-updated'
+export const legalComplianceExpiryChangedEvent = 'legal-compliance-expiry-changed'
+export const DEFAULT_COMPLIANCE_REMINDER_INTERVALS = [60, 45, 30, 15, 7] as const
 
 function notifyLegalComplianceSummaryUpdated(organizationId: string) {
   if (typeof window !== 'undefined') {
@@ -117,13 +170,42 @@ export async function getLegalComplianceSummary(client: SupabaseClient, organiza
   }
 }
 
+export async function listComplianceEmailLog(
+  client: SupabaseClient,
+  organizationId: string,
+  filters: ComplianceEmailLogFilters,
+  page: number,
+  pageSize = 25,
+): Promise<{ rows: ComplianceEmailLogEntry[]; total: number }> {
+  const { data, error } = await client.rpc('list_compliance_email_log', {
+    p_organization_id: organizationId,
+    p_compliance_id: filters.complianceId,
+    p_person_query: filters.personQuery.trim() || null,
+    p_date_from: filters.dateFrom || null,
+    p_date_to: filters.dateTo || null,
+    p_page: page,
+    p_page_size: pageSize,
+  })
+  if (error) throw new Error(error.message || 'Unable to load the compliance email log.')
+  const rows = (data || []) as ComplianceEmailLogEntry[]
+  return {
+    rows,
+    total: rows[0]?.total_count ?? 0,
+  }
+}
+
 export async function getLegalComplianceCapabilities(client: SupabaseClient, organizationId: string) {
-  const [viewResponse, manageResponse] = await Promise.all([
+  const [viewResponse, manageResponse, updateResponse] = await Promise.all([
     client.rpc('has_org_permission', { p_organization_id: organizationId, p_permission: 'view_legal_compliance_register' }),
     client.rpc('has_org_permission', { p_organization_id: organizationId, p_permission: 'manage_legal_compliance_obligations' }),
+    client.rpc('has_org_permission', { p_organization_id: organizationId, p_permission: 'update_compliance' }),
   ])
-  if (viewResponse.error || manageResponse.error) throw new Error('Unable to verify Legal and Compliance Register permissions.')
-  return { canView: viewResponse.data === true, canManage: manageResponse.data === true }
+  if (viewResponse.error || manageResponse.error || updateResponse.error) throw new Error('Unable to verify Legal and Compliance Register permissions.')
+  return {
+    canView: viewResponse.data === true,
+    canManage: manageResponse.data === true,
+    canUpdate: updateResponse.data === true,
+  }
 }
 
 export async function listLegalComplianceObligations(client: SupabaseClient, organizationId: string): Promise<LegalComplianceObligation[]> {
@@ -133,18 +215,47 @@ export async function listLegalComplianceObligations(client: SupabaseClient, org
     .eq('organization_id', organizationId)
     .is('deleted_at', null)
     .order('updated_at', { ascending: false })
-  if (obligationsError) throw new Error(obligationsError.message || 'Unable to load legal and compliance obligations.')
+  if (obligationsError) {
+    console.warn('Unable to load legal and compliance obligations.', obligationsError)
+    throw new Error('Unable to load compliance items. Please refresh and try again.')
+  }
   if (!obligations?.length) return []
 
   const obligationIds = obligations.map((obligation) => obligation.id)
-  const { data: versions, error: versionsError } = await client
-    .from('legal_compliance_obligation_versions')
-    .select('id, organization_id, obligation_id, version_number, is_active, lifecycle_status, issue_date, expiry_date, responsible_person_id, compliance_status, document_path, document_name, document_mime_type, document_size, uploaded_by, uploaded_at, created_at')
-    .eq('organization_id', organizationId)
-    .in('obligation_id', obligationIds)
-    .in('lifecycle_status', ['active', 'superseded'])
-    .order('version_number', { ascending: false })
-  if (versionsError) throw new Error(versionsError.message || 'Unable to load obligation version history.')
+  const [versionsResult, peopleResult, escalationResult] = await Promise.all([
+    client.from('legal_compliance_obligation_versions')
+      .select('id, organization_id, obligation_id, version_number, is_active, lifecycle_status, issue_date, expiry_date, responsible_person_id, compliance_status, document_path, document_name, document_mime_type, document_size, uploaded_by, uploaded_at, created_at')
+      .eq('organization_id', organizationId)
+      .in('obligation_id', obligationIds)
+      .in('lifecycle_status', ['active', 'superseded'])
+      .order('version_number', { ascending: false }),
+    client.from('compliance_responsible_persons')
+      .select('id, compliance_id, user_id, name, email, created_at')
+      .in('compliance_id', obligationIds)
+      .order('created_at'),
+    client.from('compliance_escalation_contact')
+      .select('compliance_id, user_id, name, email')
+      .in('compliance_id', obligationIds),
+  ])
+  if (versionsResult.error || peopleResult.error || escalationResult.error) {
+    console.warn('Unable to load compliance item details.', {
+      versions: versionsResult.error,
+      responsiblePeople: peopleResult.error,
+      escalation: escalationResult.error,
+    })
+    throw new Error('Unable to load compliance details. Please refresh and try again.')
+  }
+  const versions = versionsResult.data
+  const responsiblePeopleByObligation = new Map<string, ComplianceResponsiblePerson[]>()
+  for (const person of (peopleResult.data || []) as ComplianceResponsiblePerson[]) {
+    responsiblePeopleByObligation.set(person.compliance_id, [
+      ...(responsiblePeopleByObligation.get(person.compliance_id) || []),
+      person,
+    ])
+  }
+  const escalationByObligation = new Map(
+    ((escalationResult.data || []) as ComplianceEscalationContact[]).map((contact) => [contact.compliance_id, contact]),
+  )
   const versionsByObligation = new Map<string, LegalComplianceVersion[]>()
   for (const rawVersion of versions || []) {
     const version = rawVersion as LegalComplianceVersion
@@ -158,8 +269,130 @@ export async function listLegalComplianceObligations(client: SupabaseClient, org
       ...obligation,
       active_version: activeVersion,
       versions: [activeVersion, ...versions.filter((version) => version.id !== activeVersion.id)],
+      responsible_persons: responsiblePeopleByObligation.get(obligation.id) || [],
+      escalation_contact: escalationByObligation.get(obligation.id) || null,
     } as LegalComplianceObligation]
   })
+}
+
+export async function listCompliancePlatformUsers(
+  client: SupabaseClient,
+  organizationId: string,
+): Promise<CompliancePlatformUser[]> {
+  const { data, error } = await client.rpc('list_compliance_platform_users', {
+    p_organization_id: organizationId,
+  })
+  if (error) {
+    console.warn('Unable to load compliance platform users.', error)
+    throw new Error('Unable to load responsible-person options. Please refresh and try again.')
+  }
+  return (data || []) as CompliancePlatformUser[]
+}
+
+export async function saveComplianceResponsiblePersons(
+  client: SupabaseClient,
+  complianceId: string,
+  people: ComplianceContactInput[],
+): Promise<void> {
+  const normalized = normalizeComplianceContacts(people)
+  if (!normalized.length) throw new Error('Add at least one responsible person.')
+  const { error } = await client.rpc('replace_compliance_responsible_persons', {
+    p_compliance_id: complianceId,
+    p_people: normalized,
+  })
+  if (error) throw new Error(error.message || 'Unable to save responsible persons.')
+  evaluateComplianceRemindersInBackground(client, { complianceId })
+}
+
+export async function saveComplianceEscalationContact(
+  client: SupabaseClient,
+  complianceId: string,
+  contact: ComplianceContactInput | null,
+): Promise<void> {
+  const normalized = contact ? normalizeComplianceContacts([contact])[0] : null
+  const { error } = await client.rpc('set_compliance_escalation_contact', {
+    p_compliance_id: complianceId,
+    p_contact: normalized,
+  })
+  if (error) throw new Error(error.message || 'Unable to save the escalation contact.')
+  evaluateComplianceRemindersInBackground(client, { complianceId })
+}
+
+export async function getComplianceReminderIntervals(
+  client: SupabaseClient,
+  organizationId: string,
+): Promise<number[]> {
+  const { data, error } = await client.from('compliance_reminder_settings')
+    .select('intervals_days')
+    .eq('organization_id', organizationId)
+    .maybeSingle()
+  if (error) {
+    console.warn('Unable to load compliance reminder intervals.', error)
+    throw new Error('Unable to load reminder settings. Please refresh and try again.')
+  }
+  return Array.isArray(data?.intervals_days)
+    ? data.intervals_days as number[]
+    : [...DEFAULT_COMPLIANCE_REMINDER_INTERVALS]
+}
+
+export async function saveComplianceReminderIntervals(
+  client: SupabaseClient,
+  organizationId: string,
+  intervals: number[],
+): Promise<number[]> {
+  const normalized = normalizeComplianceReminderIntervals(intervals)
+  const { data, error } = await client.rpc('save_compliance_reminder_intervals', {
+    p_organization_id: organizationId,
+    p_intervals_days: normalized,
+  })
+  if (error) throw new Error(error.message || 'Unable to save compliance reminder intervals.')
+  evaluateComplianceRemindersInBackground(client, { organizationId })
+  return Array.isArray(data) ? data as number[] : normalized
+}
+
+export function normalizeComplianceReminderIntervals(intervals: number[]): number[] {
+  if (!intervals.length || intervals.some((value) => !Number.isInteger(value) || value < 1 || value > 365)) {
+    throw new Error('Reminder intervals must be whole numbers from 1 to 365.')
+  }
+  const normalized = [...new Set(intervals)].sort((left, right) => right - left)
+  if (normalized.length !== intervals.length) throw new Error('Reminder intervals cannot contain duplicates.')
+  return normalized
+}
+
+export function onExpiryDateChanged(complianceId: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(legalComplianceExpiryChangedEvent, {
+      detail: { complianceId },
+    }))
+  }
+}
+
+function evaluateComplianceRemindersInBackground(
+  client: SupabaseClient,
+  scope: { complianceId: string; organizationId?: never } | { complianceId?: never; organizationId: string },
+) {
+  void client.rpc('request_compliance_reminder_evaluation', {
+    p_compliance_id: scope.complianceId ?? null,
+    p_organization_id: scope.organizationId ?? null,
+  }).then(({ error }) => {
+    if (error) console.warn('Unable to evaluate compliance reminders in the background.', error)
+  })
+}
+
+function normalizeComplianceContacts(people: ComplianceContactInput[]): ComplianceContactInput[] {
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  const normalized = people.map((person) => ({
+    user_id: person.user_id,
+    name: person.name.trim(),
+    email: person.email.trim().toLowerCase(),
+  }))
+  if (normalized.some((person) => !person.name || !emailPattern.test(person.email))) {
+    throw new Error('Enter a name and valid email for every contact.')
+  }
+  if (new Set(normalized.map((person) => person.email)).size !== normalized.length) {
+    throw new Error('Responsible person emails must be unique for this compliance item.')
+  }
+  return normalized
 }
 
 export async function saveLegalComplianceObligation(
@@ -182,6 +415,14 @@ export async function saveLegalComplianceObligation(
   }
   let parent: Record<string, unknown>
   if (obligationId) {
+    const { data: previousVersion, error: previousVersionError } = await client
+      .from('legal_compliance_obligation_versions')
+      .select('expiry_date')
+      .eq('organization_id', organizationId)
+      .eq('obligation_id', obligationId)
+      .eq('is_active', true)
+      .single()
+    if (previousVersionError || !previousVersion) throw new Error(previousVersionError?.message || 'Unable to load the active obligation version.')
     const { data, error } = await client.from('legal_compliance_obligations')
       .update(parentValues)
       .eq('id', obligationId)
@@ -212,6 +453,10 @@ export async function saveLegalComplianceObligation(
       .select('*')
       .single()
     if (versionError || !version) throw new Error(versionError?.message || 'Unable to update the active obligation version.')
+    if (previousVersion.expiry_date !== (draft.expiry_date || null)) {
+      onExpiryDateChanged(obligationId)
+      evaluateComplianceRemindersInBackground(client, { complianceId: obligationId })
+    }
     notifyLegalComplianceSummaryUpdated(organizationId)
     return { ...parent, active_version: version } as LegalComplianceObligation
   }
@@ -245,6 +490,10 @@ export async function saveLegalComplianceObligation(
     throw new Error(versionError?.message || 'Unable to create the initial obligation version.')
   }
   notifyLegalComplianceSummaryUpdated(organizationId)
+  if (draft.expiry_date) {
+    onExpiryDateChanged(createdParent.id)
+    evaluateComplianceRemindersInBackground(client, { complianceId: createdParent.id })
+  }
   return { ...parent, active_version: createdVersion } as LegalComplianceObligation
 }
 
@@ -334,6 +583,8 @@ export async function activateLegalComplianceRenewal(client: SupabaseClient, org
     p_version_id: versionId,
   })
   if (error || !data) throw new Error(error?.message || 'Unable to activate the compliance renewal.')
+  onExpiryDateChanged(obligationId)
+  evaluateComplianceRemindersInBackground(client, { complianceId: obligationId })
   notifyLegalComplianceSummaryUpdated(organizationId)
   return data as LegalComplianceVersion
 }
@@ -345,6 +596,24 @@ export async function abandonLegalComplianceRenewal(client: SupabaseClient, orga
     p_version_id: versionId,
   })
   if (error) throw new Error(error.message || 'Unable to discard the unfinished renewal.')
+}
+
+export async function recordLegalComplianceRenewal(
+  client: SupabaseClient,
+  organizationId: string,
+  complianceId: string,
+  evidenceFileReference: string,
+  previousExpiryDate: string | null,
+  newExpiryDate: string,
+): Promise<void> {
+  const { error } = await client.rpc('record_legal_compliance_renewal', {
+    p_organization_id: organizationId,
+    p_compliance_id: complianceId,
+    p_evidence_file_reference: evidenceFileReference,
+    p_previous_expiry_date: previousExpiryDate,
+    p_new_expiry_date: newExpiryDate,
+  })
+  if (error) throw new Error(error.message || 'Unable to record the compliance renewal.')
 }
 
 export async function softDeleteLegalComplianceObligation(

@@ -114,7 +114,7 @@ export const incidentListFiltersSchema = z.object({
   dateFrom: z.string().date().optional(),
   dateTo: z.string().date().optional(),
   page: z.number().int().min(1).optional().default(1),
-  pageSize: z.number().int().min(1).max(100).optional().default(25),
+  pageSize: z.number().int().min(1).max(100).optional().default(20),
 }).refine((data) => !data.dateFrom || !data.dateTo || data.dateFrom <= data.dateTo, {
   message: 'Start date must be before end date.',
   path: ['dateTo'],
