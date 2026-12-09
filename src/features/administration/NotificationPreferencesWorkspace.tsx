@@ -45,8 +45,13 @@ function PreferenceRow({ label, description, checked, onChange }: {
   )
 }
 
-export function NotificationPreferencesWorkspace({ userId, organizationId }: { userId: string; organizationId: string }) {
+export function NotificationPreferencesWorkspace({ userId, organizationId, canManagePublishNotifications = false }: {
+  userId: string
+  organizationId: string
+  canManagePublishNotifications?: boolean
+}) {
   const [preferences, setPreferences] = useState<PreferenceState>({ email: true, sms: false, push: true, incident_assignments: true, corrective_action_reminders: true, audit_reminders: true, compliance_obligation_reminders: true })
+  const [publishNotificationsEnabled, setPublishNotificationsEnabled] = useState(true)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -59,10 +64,18 @@ export function NotificationPreferencesWorkspace({ userId, organizationId }: { u
       const { data, error: preferencesError } = await supabase.from('notification_preferences').select('email, sms, push, incident_assignments, corrective_action_reminders, audit_reminders, compliance_obligation_reminders').eq('user_id', userId).maybeSingle()
       if (preferencesError) setError(preferencesError.message)
       else if (data) setPreferences(data)
+      if (canManagePublishNotifications) {
+        const { data: enabled, error: settingsError } = await supabase.rpc(
+          'get_lessons_learned_notification_settings',
+          { p_organization_id: organizationId },
+        )
+        if (settingsError) setError('Unable to load organization notification settings.')
+        else setPublishNotificationsEnabled(enabled !== false)
+      }
       setLoading(false)
     }
     void loadPreferences()
-  }, [userId])
+  }, [canManagePublishNotifications, organizationId, userId])
 
   const savePreferences = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -74,6 +87,16 @@ export function NotificationPreferencesWorkspace({ userId, organizationId }: { u
       if (saveError) {
         setError(saveError.message)
       } else {
+        if (canManagePublishNotifications) {
+          const { error: publishError } = await supabase.rpc(
+            'set_lessons_learned_publish_notifications',
+            {
+              p_organization_id: organizationId,
+              p_enabled: publishNotificationsEnabled,
+            },
+          )
+          if (publishError) throw new Error('Unable to save organization publish notifications.')
+        }
         await recordActivity(organizationId, userId, 'Notification preferences changed')
         setMessage('Notification preferences saved.')
       }
@@ -104,6 +127,16 @@ export function NotificationPreferencesWorkspace({ userId, organizationId }: { u
 
       <Card className="p-5 shadow-none">
         <form className="grid gap-6" onSubmit={savePreferences}>
+          {canManagePublishNotifications && (
+            <FormSection title="Organization alerts" description="Super Administrator control for Lessons Learned publication notices.">
+              <PreferenceRow
+                label="Lessons Learned publish notifications"
+                description="Notify relevant users when a lesson is approved and published."
+                checked={publishNotificationsEnabled}
+                onChange={setPublishNotificationsEnabled}
+              />
+            </FormSection>
+          )}
           <FormSection title="Channels" description="How SentinelQHSE reaches you.">
             <div className="grid">
               {CHANNELS.map(([key, label, description]) => (

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { AiAccessError, authenticateOrganization, requireExecutiveAnalyticsPermission } from '../ai-service/access.ts'
 import { isAiTimeout } from '../ai-service/failures.ts'
-import { safetyFiltersSchema, safetyResponseSchema } from '../_shared/safetyIntelligenceContracts.ts'
+import { safetyFiltersSchema, safetyResponseSchema, type SafetyDataset } from '../_shared/safetyIntelligenceContracts.ts'
 import { resolveSafetyScope, retrieveSafetyDataset, SafetyRetrievalError } from '../_shared/safetyIntelligenceRetrieval.ts'
 import { calculateSafetySnapshot } from '../_shared/safetyIntelligenceCalculations.ts'
 
@@ -58,8 +58,44 @@ export async function handleSafetyRequest(request: Request, runtime: SafetyRunti
     const scope = await resolveSafetyScope(client, context, filters.data)
     const asOf = runtime.now()
     const dataset = await retrieveSafetyDataset(client, context, filters.data)
+    const aggregateResult = await client.rpc('get_incident_status_counts', {
+      p_organization_id: context.organizationId,
+      p_since: filters.data.days === 'all'
+        ? null
+        : new Date(asOf.getTime() - filters.data.days * 86_400_000).toISOString(),
+      p_until: asOf.toISOString(),
+      p_site_id: filters.data.siteId ?? null,
+      p_department: filters.data.department && filters.data.department !== 'all' ? filters.data.department : null,
+      p_severity: filters.data.severity && filters.data.severity !== 'all' ? filters.data.severity : null,
+      p_incident_categories: null,
+      p_shift: filters.data.shift && filters.data.shift !== 'all' ? filters.data.shift : null,
+      p_report_type: filters.data.reportType && filters.data.reportType !== 'all' ? filters.data.reportType : null,
+      p_status: filters.data.status && filters.data.status !== 'all' ? filters.data.status : null,
+      p_date_basis: filters.data.dateBasis ?? 'reported',
+      p_own_only: scope.visibility === 'personal',
+    })
+    const countKeys = [
+      'total', 'open', 'resolved', 'closed', 'highRisk', 'openHighRisk',
+      'resolvedHighRisk', 'closedHighRisk', 'nearMisses',
+    ] as const
+    const aggregateCounts = aggregateResult.data
+    if (aggregateResult.error || !aggregateCounts
+      || typeof aggregateCounts !== 'object' || Array.isArray(aggregateCounts)
+      || countKeys.some((key) => !Number.isSafeInteger(
+        (aggregateCounts as Record<string, unknown>)[key],
+      ) || Number((aggregateCounts as Record<string, unknown>)[key]) < 0)) {
+      console.error('Incident aggregate count query failed', {
+        requestId,
+        error: aggregateResult.error,
+      })
+      throw new SafetyRetrievalError()
+    }
+    dataset.aggregateCounts = aggregateCounts as NonNullable<SafetyDataset['aggregateCounts']>
     const draftResult = await client.rpc('get_incident_draft_total')
-    if (draftResult.error || !Number.isSafeInteger(draftResult.data) || draftResult.data < 0) throw new SafetyRetrievalError()
+    if (draftResult.error || !Number.isSafeInteger(draftResult.data) || draftResult.data < 0) {
+      console.error('Incident draft aggregate query failed', { requestId, error: draftResult.error })
+      throw new SafetyRetrievalError()
+    }
     dataset.draftTotal = draftResult.data
     const snapshot = calculateSafetySnapshot(dataset, scope, filters.data, asOf, runtime.now())
     if (readDeadline.aborted) return fail(504, 'request_timeout', 'Safety intelligence retrieval timed out.')

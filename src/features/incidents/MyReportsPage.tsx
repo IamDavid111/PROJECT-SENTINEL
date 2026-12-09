@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useQuery } from '@tanstack/react-query'
 
@@ -25,7 +25,7 @@ import { exportExcel, exportPdf, exportRows, exportWord, type ExportFormat } fro
 import { MyReportsFilters } from './MyReportsFilters'
 import { companySettingsEventMatchesOrganization, companySettingsUpdatedEvent } from '../../lib/companySettingsSync'
 
-const pageSize = 10
+const pageSize = 20
 
 function SummaryStat({ label: statLabel, value }: { label: string; value: ReactNode }) {
   return (
@@ -66,6 +66,22 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
     },
     enabled: Boolean(isOwnView && organization.data?.userId),
     refetchInterval: 60_000,
+  })
+  const lessonNotifications = useQuery({
+    queryKey: ['my-lesson-notifications', organization.data?.organizationId, organization.data?.userId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lessons_learned_notifications')
+        .select('id, lesson_id, notification_type, message, created_at')
+        .eq('user_id', organization.data!.userId)
+        .order('created_at', { ascending: false })
+        .limit(10)
+      if (error) throw new Error('Unable to load Lessons Learned notifications.')
+      return data || []
+    },
+    enabled: Boolean(isOwnView && organization.data?.userId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   })
   const incidentIds = incidents.data?.items.map((incident) => incident.id) || []
   const linkedActions = useQuery({
@@ -111,7 +127,10 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
     let active = true
     void getIncidentTypeCounts(supabase, filters, canViewAll ? selectedScope : 'own')
       .then((counts) => { if (active) setTypeCounts(counts) })
-      .catch(() => { if (active) setTypeCounts(null) })
+      .catch((error) => {
+        console.error('Incident summary count query failed.', error)
+        if (active) setTypeCounts(null)
+      })
     return () => { active = false }
   }, [supabase, filters, canViewAll, selectedScope])
 
@@ -125,12 +144,15 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
     setSelectedScope(nextScope)
     setFilters((current) => ({ ...current, page: 1 }))
   }
-  const actionsByIncident = new Map<string, LinkedIncidentAction[]>()
-  for (const action of linkedActions.data || []) {
-    if (!action.incident_id) continue
-    actionsByIncident.set(action.incident_id, [...(actionsByIncident.get(action.incident_id) || []), action])
-  }
-  const siteName = (siteId: string | null) => sites.find((site) => site.id === siteId)?.name || 'Not set'
+  const actionsByIncident = useMemo(() => {
+    const grouped = new Map<string, LinkedIncidentAction[]>()
+    for (const action of linkedActions.data || []) {
+      if (!action.incident_id) continue
+      grouped.set(action.incident_id, [...(grouped.get(action.incident_id) || []), action])
+    }
+    return grouped
+  }, [linkedActions.data])
+  const siteNames = useMemo(() => new Map(sites.map((site) => [site.id, site.name])), [sites])
 
   const exportIncidents = async (format: ExportFormat) => {
     if (!canExport || !incidents.data) return
@@ -153,7 +175,7 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
     }
   }
 
-  const columns: DataTableColumn<IncidentSummary>[] = [
+  const columns = useMemo<DataTableColumn<IncidentSummary>[]>(() => [
     {
       id: 'reference',
       header: 'Reference',
@@ -192,7 +214,7 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
       header: 'Site / department',
       cell: (incident) => (
         <div className="grid min-w-[150px] gap-0.5">
-          <span className="text-sm text-foreground">{siteName(incident.siteId)}</span>
+          <span className="text-sm text-foreground">{siteNames.get(incident.siteId || '') || 'Not set'}</span>
           <span className="text-xs text-muted">{incident.department || 'Not set'}</span>
         </div>
       ),
@@ -241,7 +263,7 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
         )
       },
     },
-  ]
+  ], [actionsByIncident, selectedScope, siteNames])
 
   return (
     <div className="grid gap-5">
@@ -266,6 +288,9 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
                 }}
               />
             )}
+            <a href="#lessons-learned" className="text-sm font-medium text-brand-dark underline underline-offset-4">
+              Lessons Learned
+            </a>
             <a href="#report-incident" className={buttonVariants({ size: 'sm' })}>Report incident</a>
           </>
         }
@@ -294,6 +319,29 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
             ))}
           </ul>
         </section>
+      )}
+      {isOwnView && Boolean(lessonNotifications.data?.length) && (
+        <section className="rounded-xl border border-line p-4" aria-label="Lessons Learned notifications">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Lessons Learned notifications</h2>
+            <a href="#lessons-learned" className="text-sm font-medium text-brand-dark underline underline-offset-4">Open Lessons Learned</a>
+          </div>
+          <ul className="mt-2 grid gap-2">
+            {lessonNotifications.data?.map((notification) => (
+              <li key={notification.id} className="text-sm">
+                <a
+                  className="text-brand-dark underline"
+                  href={`#lessons-learned/${notification.lesson_id}`}
+                >
+                  {notification.message}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {isOwnView && lessonNotifications.isError && (
+        <Alert tone="warning">Lessons Learned notifications are temporarily unavailable.</Alert>
       )}
 
       <section className="border-y border-line">

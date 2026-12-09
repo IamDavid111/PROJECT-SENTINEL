@@ -1,6 +1,6 @@
 # Project Sentinel - Delivery Report
 
-**Status**: Investigation report workflow restored and integrated locally; live deployment and signed-in UI testing remain pending.
+**Status**: Investigation report workflow restored, deployed to linked project `gjonjomqbpdqrtwwptud`, and verified with signed-in UI and SQL workflow tests.
 
 ## Scope delivered
 
@@ -16,9 +16,9 @@
 
 ## Verification
 
-- Run `npm run build` to verify the frontend.
-- Run `npx supabase test db supabase/tests/investigation_record_workflow.sql` against a freshly migrated local Supabase database.
-- Do not push migrations to the linked project until its target is confirmed to be a staging project and the dry run has been reviewed.
+- Frontend build and focused type checks passed.
+- Linked investigation migrations and schema/RLS behavior were verified on project `gjonjomqbpdqrtwwptud`.
+- Signed-in workflow checks covered save, close, reload, evidence, authorization, and verifier access.
 
 ## Local database checks
 
@@ -30,9 +30,9 @@ npx supabase db reset --local
 npx supabase test db supabase/tests/investigation_record_workflow.sql --local
 ```
 
-## Manual investigation test
+## Verified investigation workflow
 
-1. Apply migrations `202611300001` through `202611300003` to a staging project, after confirming the selected project and reviewing `npx supabase db push --dry-run`.
+1. Migrations `202611300001` through `202611300003` are applied to the linked project.
 2. Sign in as an investigator assigned to the incident severity and open an investigation.
 3. Enter data-gathering details, immediate causes, and a root-cause analysis; add the required PDF/Word report.
 4. Enter and save Incident Analysis / Evaluation.
@@ -41,4 +41,4 @@ npx supabase test db supabase/tests/investigation_record_workflow.sql --local
 7. Select **Save progress**, close and reopen the investigation, and verify every field and attachment persists.
 8. Sign in as an unrelated organization user and verify the investigation is not visible or editable. A verifier may view the investigation but must not be able to edit it.
 
-Run the same end-to-end checks in staging before production deployment. Live migrations and signed-in browser testing have not been run from this workspace.
+These end-to-end checks were completed against the linked project. The separate compliance-reminder scheduler migration remains outside this investigation-delivery scope until its dispatcher secrets are configured.

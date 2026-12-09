@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 
 import heroFacility from '../../assets/hero-facility.jpg'
@@ -7,7 +7,7 @@ import { executiveAnalyticsAccessMessage } from '../../app/messages'
 import { futureModuleRoutes, primaryNavigation, secondaryNavigation } from '../../app/navigation'
 import { getAppRoute, type AppRoute } from '../../app/routes'
 import { BrandMark } from '../../components/brand/BrandMark'
-import { Alert, Button, Card, DropdownMenu, Spinner, Tooltip } from '../../components/ui'
+import { Alert, Button, Card, DropdownMenu, Skeleton, Spinner, Tooltip } from '../../components/ui'
 import type { DropdownMenuItem } from '../../components/ui'
 import { CommandPalette, type CommandItem } from '../../components/ui/command-palette'
 import { Icon } from '../../components/ui/icon'
@@ -43,6 +43,8 @@ import { getPolicyObjectivesCapabilities } from '../safety-policy/policyObjectiv
 import { getLegalComplianceCapabilities } from '../compliance/legalComplianceService'
 import { WorkspaceLoadingState } from './WorkspaceLoadingState'
 
+const LessonsLearnedPage = lazy(() => import('../lessons/LessonsLearnedPage').then((module) => ({ default: module.LessonsLearnedPage })))
+const LessonDetailPage = lazy(() => import('../lessons/LessonDetailPage').then((module) => ({ default: module.LessonDetailPage })))
 
 function IntelligenceCoveragePending() {
   return <Card className="flex items-center gap-3 p-5" role="status">
@@ -75,7 +77,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const [rolePermissionsLoaded, setRolePermissionsLoaded] = useState(false)
   const [investigationsAccess, setInvestigationsAccess] = useState<{ loaded: boolean; allowed: boolean }>({ loaded: false, allowed: false })
   const [policyObjectivesAccess, setPolicyObjectivesAccess] = useState({ canView: false, canManage: false, loaded: false })
-  const [legalComplianceAccess, setLegalComplianceAccess] = useState({ canView: false, canManage: false, loaded: false })
+  const [legalComplianceAccess, setLegalComplianceAccess] = useState({ canView: false, canManage: false, canUpdate: false, loaded: false })
   const [organizationId, setOrganizationId] = useState('')
   const [profileLoadedForUser, setProfileLoadedForUser] = useState('')
   const [policyStatus, setPolicyStatus] = useState<SafetyPolicyStatus | null>(null)
@@ -120,6 +122,26 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const mobileSidebarBackdropRef = useRef<HTMLButtonElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([])
+  const investigationTeams = useQuery({
+    queryKey: ['my-investigation-teams', organizationId, session.user.id],
+    enabled: Boolean(organizationId && profileLoadedForUser === session.user.id),
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('list_my_investigation_teams')
+      if (error) {
+        console.error('Investigation team access check failed.', {
+          code: error.code,
+          message: error.message,
+        })
+        throw new Error('Unable to verify investigation team access.')
+      }
+      const order = new Map([['low', 0], ['medium', 1], ['high', 2], ['critical', 3]])
+      return ((data || []) as Array<{ severity_level: string }>)
+        .map((row) => row.severity_level)
+        .sort((a, b) => (order.get(a.toLowerCase()) ?? 99) - (order.get(b.toLowerCase()) ?? 99))
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  })
 
   const visibleEmergencyContacts = emergencyContacts.filter((contact) => contact.active && contact.name.trim() && contact.phone.trim())
   const primaryEmergencyContact = visibleEmergencyContacts[0] ?? null
@@ -422,12 +444,15 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     if (permission === 'manage_policy_objectives') return role === 'Super Administrator' || (policyObjectivesAccess.loaded && policyObjectivesAccess.canManage)
     if (permission === 'view_legal_compliance_register') return role === 'Super Administrator' || (legalComplianceAccess.loaded && legalComplianceAccess.canView)
     if (permission === 'manage_legal_compliance_obligations') return role === 'Super Administrator' || (legalComplianceAccess.loaded && legalComplianceAccess.canManage)
+    if (permission === 'update_compliance') return role === 'Super Administrator' || (legalComplianceAccess.loaded && legalComplianceAccess.canUpdate)
     return role ? hasPermission(role, permission, customRolePermissions) : false
   }
   const canManageCompanySettings = role === 'Super Administrator' || canAccess('manage_settings')
   const canManagePolicyObjectives = canAccess('manage_policy_objectives')
   const canManageLegalCompliance = canAccess('manage_legal_compliance_obligations')
-  const canOpenSettings = canManageCompanySettings || canManagePolicyObjectives || canManageLegalCompliance
+  const canUpdateLegalCompliance = canAccess('update_compliance')
+  const canAccessLegalComplianceSettings = canManageLegalCompliance || canUpdateLegalCompliance
+  const canOpenSettings = canManageCompanySettings || canManagePolicyObjectives || canAccessLegalComplianceSettings
   const canCreateInspections = canAccess('create_inspection')
   const canManageActions = canAccess('create_corrective_action') || canAccess('manage_corrective_actions')
   const canViewInvestigations = investigationsAccess.loaded && investigationsAccess.allowed
@@ -438,13 +463,13 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const visibleSecondaryNavigation = secondaryNavigation.filter((item) => {
     if (item.route === 'my-account') return canAccess('view_profile') || canAccess('view_activity')
     if (item.route === 'my-workspace') return canAccess('view_own_reports')
-    if (item.route === 'settings') return canOpenSettings && (canManageCompanySettings ? canAccess(item.permission) : canManagePolicyObjectives || canManageLegalCompliance)
+    if (item.route === 'settings') return canOpenSettings && (canManageCompanySettings ? canAccess(item.permission) : canManagePolicyObjectives || canAccessLegalComplianceSettings)
     return canAccess(item.permission)
   })
   const currentNavigation = [...primaryNavigation, ...secondaryNavigation, ...futureModuleRoutes].find((item) => item.route === route)
   const currentRouteAuthorized = route === 'my-account'
     ? canAccess('view_profile') || canAccess('view_activity')
-    : route === 'my-workspace'
+    : route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard'
     ? canAccess('view_own_reports')
     : route === 'policy-objectives-register' || route === 'legal-compliance-obligations-register'
     ? true
@@ -499,7 +524,8 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     if (!policyVerified) return
     if (!loading && route === 'inspections' && !investigationsAccess.loaded) return
     if (!loading && route === 'settings' && !rolePermissionsLoaded) return
-    if (!loading && (route === 'my-account' || route === 'my-workspace') && !rolePermissionsLoaded) return
+    if (!loading && (route === 'my-account' || route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && !rolePermissionsLoaded) return
+    if (!loading && route === 'investigation-dashboard' && !investigationTeams.isFetched) return
     if (!loading && route === 'settings' && !canManageCompanySettings && (!policyObjectivesAccess.loaded || !legalComplianceAccess.loaded)) return
     if (!loading && route === 'settings' && !canOpenSettings) {
       if (route !== fallbackRoute) window.location.hash = `#${fallbackRoute}`
@@ -510,7 +536,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     if (!loading && route !== 'executive-analytics' && !(route === 'incidents' && closureAccess.isPending) && !currentRouteAuthorized) {
       if (route !== fallbackRoute) window.location.hash = `#${fallbackRoute}`
     }
-  }, [canManageCompanySettings, canOpenSettings, closureAccess.isPending, currentRouteAuthorized, fallbackRoute, investigationsAccess.loaded, legalComplianceAccess.loaded, loading, policyObjectivesAccess.loaded, policyVerified, rolePermissionsLoaded, route])
+  }, [canManageCompanySettings, canOpenSettings, closureAccess.isPending, currentRouteAuthorized, fallbackRoute, investigationTeams.isFetched, investigationsAccess.loaded, legalComplianceAccess.loaded, loading, policyObjectivesAccess.loaded, policyVerified, rolePermissionsLoaded, route])
 
   useEffect(() => {
     if (!organizationId || !policyVerified) return
@@ -650,16 +676,31 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   }, [organizationId, policyVerified])
 
   useEffect(() => {
+    if (!organizationId || !policyVerified) return
+    let active = true
+    const dispatchInvestigationEmails = async () => {
+      const { error: dispatchError } = await supabase.functions.invoke('investigation-notifications')
+      if (active && dispatchError) console.warn('Investigation email dispatch is unavailable.', dispatchError)
+    }
+    void dispatchInvestigationEmails()
+    const interval = window.setInterval(() => void dispatchInvestigationEmails(), 60_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [organizationId, policyVerified])
+
+  useEffect(() => {
     if (!organizationId || !role || !policyVerified) return
 
     let active = true
-    setLegalComplianceAccess({ canView: false, canManage: false, loaded: false })
+    setLegalComplianceAccess({ canView: false, canManage: false, canUpdate: false, loaded: false })
     const refreshLegalComplianceAccess = async () => {
       try {
         const access = await getLegalComplianceCapabilities(supabase, organizationId)
         if (active) setLegalComplianceAccess({ ...access, loaded: true })
       } catch {
-        if (active) setLegalComplianceAccess({ canView: false, canManage: false, loaded: true })
+        if (active) setLegalComplianceAccess({ canView: false, canManage: false, canUpdate: false, loaded: true })
       }
     }
     void refreshLegalComplianceAccess()
@@ -966,13 +1007,13 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
               <a className="font-semibold underline underline-offset-2" href="#settings">Set one up in Settings.</a>
             </Alert>
           )}
-          {route === 'dashboard' && <DashboardPage organizationId={organizationId} currentUserId={session.user.id} organizationName={organizationName} userName={profileName} role={legacyFeatureRole} canReportIncident={canAccess('report_incident')} canCreateInspection={canCreateInspections} canCreateCorrectiveAction={canManageActions} canStartAudit={canAccess('start_audit')} canViewReports={canAccess('view_reports')} supabase={supabase} />}
+          {route === 'dashboard' && <DashboardPage organizationId={organizationId} currentUserId={session.user.id} organizationName={organizationName} userName={profileName} role={legacyFeatureRole} canReportIncident={canAccess('report_incident')} canCreateInspection={canCreateInspections} canCreateCorrectiveAction={canManageActions} canStartAudit={canAccess('start_audit')} canViewReports={canAccess('view_reports')} canViewMyWorkspace={canAccess('view_own_reports')} supabase={supabase} />}
           {route === 'report-incident' && canAccess('report_incident') && <IncidentTypeSelectionPage key={`report-incident-${navResetKey}`} role={legacyFeatureRole} supabase={supabase} draftId={new URLSearchParams(window.location.hash.split('?')[1] || '').get('draft') || undefined} />}
-          {route === 'incident-detail' && <IncidentDetailPage supabase={supabase} canClose={canAccess('close_incidents')} canReopen={role === 'Super Administrator'} incidentId={new URLSearchParams(window.location.hash.split('?')[1] || '').get('id')} />}
+          {route === 'incident-detail' && <IncidentDetailPage supabase={supabase} canClose={canAccess('close_incidents')} canReopen={role === 'Super Administrator'} canCreateAction={canManageActions} incidentId={new URLSearchParams(window.location.hash.split('?')[1] || '').get('id')} />}
           {route === 'incidents' && canAccess('view_all_incidents') && <MyReportsPage key="organization" supabase={supabase} scope="organization" canViewAll canClose={canAccess('close_incidents')} canExport={canAccess('export_reports')} />}
 
           {route === 'corrective-actions' && canManageActions && <ActionsWorkspace supabase={supabase} canManage showInspectionBack />}
-          {route === 'inspections' && canViewInvestigations && !canCreateInspections && !canManageActions && <InvestigationRegister client={supabase} organizationId={organizationId} />}
+          {route === 'inspections' && canViewInvestigations && !canCreateInspections && !canManageActions && <InvestigationRegister client={supabase} organizationId={organizationId} canCreateAction={canManageActions} />}
           {route === 'inspections' && (canCreateInspections || canManageActions) && <InspectionWorkspace supabase={supabase} canManageActions={canManageActions} canCreate={canCreateInspections} canViewInvestigations={canViewInvestigations} />}
           {route === 'ai-assistant' && canAccess('use_ai_assistant') && (
             closureAccess.isPending ? <IntelligenceCoveragePending />
@@ -983,6 +1024,22 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
               }} />
           )}
           {route === 'knowledge' && canAccess('view_knowledge_documents') && <KnowledgePage key={`${organizationId}:${session.user.id}`} client={supabase} scope={{ organizationId, userId: session.user.id }} />}
+          {route === 'lessons-learned' && (
+            <Suspense fallback={<Skeleton className="h-72 rounded-card" />}>
+              <LessonsLearnedPage client={supabase} organizationId={organizationId} canApprove={canAccess('approve_lessons_learned')} />
+            </Suspense>
+          )}
+          {route === 'lessons-learned-detail' && (
+            <Suspense fallback={<Skeleton className="h-72 rounded-card" />}>
+              <LessonDetailPage
+                client={supabase}
+                organizationId={organizationId}
+                lessonId={window.location.hash.replace(/^#\/?lessons-learned\//, '').split('?')[0]}
+                canApprove={canAccess('approve_lessons_learned')}
+                canManage={canAccess('manage_incidents')}
+              />
+            </Suspense>
+          )}
           {/* Keep direct route requests visible so missing access gets an explicit denial; the Edge Function rechecks before data reads. */}
           {route === 'executive-analytics' && (
             !canAccess('view_executive_analytics')
@@ -999,8 +1056,8 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           {route === 'administration' && canAccess('access_administration') && <AdministrationLandingPage canViewUsers={canAccess('view_users')} canViewRoles={canAccess('view_roles_permissions')} />}
           {route === 'users' && canAccess('view_users') && <UsersWorkspace organizationId={organizationId} currentUserId={session.user.id} canInviteUsers={canAccess('invite_users')} canEditUsers={canAccess('edit_users')} canSuspendUsers={canAccess('suspend_users')} canDeactivateUsers={canAccess('deactivate_users')} canManageUserRoles={canAccess('manage_user_roles')} canManageRolesPermissions={canAccess('manage_roles_permissions')} canManagePolicyPermissions={role === 'Super Administrator'} />}
           {route === 'roles-permissions' && canAccess('view_roles_permissions') && <RolesPermissionsWorkspace organizationId={organizationId} canManage={role === 'Super Administrator' && canAccess('manage_roles_permissions')} />}
-          {route === 'my-account' && (canAccess('view_profile') || canAccess('view_activity')) && <MyAccountWorkspace userId={session.user.id} organizationId={organizationId} email={session.user.email || ''} canViewProfile={canAccess('view_profile')} canViewActivity={canAccess('view_activity')} />}
-          {route === 'my-workspace' && canAccess('view_own_reports') && <MyWorkspace client={supabase} organizationId={organizationId} userId={session.user.id} canViewAllIncidents={canAccess('view_all_incidents')} canCloseIncidents={canAccess('close_incidents')} canExportReports={canAccess('export_reports')} canManageActions={canManageActions} canViewAllAssignedActions={canAccess('view_all_assigned_actions')} />}
+          {route === 'my-account' && (canAccess('view_profile') || canAccess('view_activity')) && <MyAccountWorkspace userId={session.user.id} organizationId={organizationId} email={session.user.email || ''} canViewProfile={canAccess('view_profile')} canViewActivity={canAccess('view_activity')} canManagePublishNotifications={role === 'Super Administrator'} />}
+          {(route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && canAccess('view_own_reports') && <MyWorkspace client={supabase} organizationId={organizationId} userId={session.user.id} canViewAllIncidents={canAccess('view_all_incidents')} canCloseIncidents={canAccess('close_incidents')} canExportReports={canAccess('export_reports')} canManageActions={canManageActions} canViewAllAssignedActions={canAccess('view_all_assigned_actions')} investigationTeams={investigationTeams.data || []} canCreateAction={canManageActions} />}
           {route === 'policy-objectives-register' && <PolicyObjectivesRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'legal-compliance-obligations-register' && <LegalComplianceObligationsRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'settings' && canOpenSettings && (
@@ -1009,10 +1066,11 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
               organizationId={organizationId}
               userId={session.user.id}
               safetyPolicyOnly={role !== 'Super Administrator'}
-              policyObjectivesOnly={!canManageCompanySettings && canManagePolicyObjectives && !canManageLegalCompliance}
-              complianceFrameworksOnly={!canManageCompanySettings && canManageLegalCompliance && !canManagePolicyObjectives}
+              policyObjectivesOnly={!canManageCompanySettings && canManagePolicyObjectives && !canAccessLegalComplianceSettings}
+              complianceFrameworksOnly={!canManageCompanySettings && canAccessLegalComplianceSettings && !canManagePolicyObjectives}
               canManagePolicyObjectives={canManagePolicyObjectives}
               canManageLegalCompliance={canManageLegalCompliance}
+              canUpdateLegalCompliance={canUpdateLegalCompliance}
             />
           )}
         </section>

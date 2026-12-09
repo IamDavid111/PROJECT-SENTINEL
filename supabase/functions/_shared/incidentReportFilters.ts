@@ -16,6 +16,10 @@ function normalizeLabel(value: unknown) {
 
 export function normalizeIncidentSeverity(value: unknown) {
   const normalized = normalizeLabel(value)
+  if (normalized.includes('critical')) return 'critical'
+  if (normalized.includes('high')) return 'high'
+  if (normalized.includes('medium')) return 'medium'
+  if (normalized === 'low' || normalized === 'lowrisk' || normalized === 'lowseverity') return 'low'
   return Object.prototype.hasOwnProperty.call(severityAliases, normalized)
     ? severityAliases[normalized]
     : null
@@ -27,10 +31,9 @@ const severityRank = { low: 1, medium: 2, high: 3, critical: 4 } as const
 // Executive Analytics and the dashboard risk calculations. Near misses carry
 // potential_severity, incidents carry severity; either can satisfy a filter.
 export function effectiveIncidentSeverity(actual: unknown, potential: unknown) {
-  const supplied = [actual, potential].filter((value) => typeof value === 'string' && value.trim())
-  const candidates = supplied.map(normalizeIncidentSeverity)
-  if (!candidates.length || candidates.some((value) => value === null)) return null
-  const ranked = candidates.filter((value): value is keyof typeof severityRank => value !== null)
+  const ranked = [actual, potential]
+    .map(normalizeIncidentSeverity)
+    .filter((value): value is keyof typeof severityRank => value !== null)
   if (!ranked.length) return null
   return ranked.sort((a, b) => severityRank[b] - severityRank[a])[0]
 }

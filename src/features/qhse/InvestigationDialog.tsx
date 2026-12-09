@@ -85,6 +85,17 @@ const investigationDetailSchema = z.object({
 })
 
 type FishboneCategories = Extract<RootCauseBreakdown, { method: 'fishbone' }>['categories']
+const investigationAuditSchema = z.object({
+  allowed: z.boolean(),
+  entries: z.array(z.object({
+    id: z.number(),
+    userId: z.uuid().nullable(),
+    fullName: z.string().nullable(),
+    action: z.enum(['viewed', 'edited', 'claimed', 'closed', 'reopened']),
+    incidentId: z.uuid(),
+    occurredAt: z.string(),
+  })),
+})
 
 function emptyCategories(): FishboneCategories {
   return { People: [], Process: [], Equipment: [], Environment: [], Management: [] }
@@ -256,11 +267,12 @@ function FaultTreeEditor({ cause, onChange, onRemove }: {
   )
 }
 
-export function InvestigationDialog({ client, investigationId, onClose, onVerificationViewed }: {
+export function InvestigationDialog({ client, investigationId, onClose, onVerificationViewed, canCreateAction = false }: {
   client: SupabaseClient
   investigationId: string
   onClose: () => void
   onVerificationViewed?: () => void
+  canCreateAction?: boolean
 }) {
   const queryClient = useQueryClient()
   const initialized = useRef(false)
@@ -272,6 +284,19 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
       if (error) throw new Error(error.message)
       return investigationDetailSchema.parse(data)
     },
+  })
+  const audit = useQuery({
+    queryKey: ['investigation-audit', investigationId],
+    enabled: detail.isSuccess,
+    queryFn: async () => {
+      const { data, error } = await client.rpc('get_investigation_audit', {
+        target_investigation_id: investigationId,
+      })
+      if (error) throw new Error(error.message)
+      return investigationAuditSchema.parse(data)
+    },
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
   const incidentId = detail.data?.investigation.incident_id || null
   const policies = useQuery({
@@ -369,6 +394,19 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
     breakdown: currentBreakdown,
     report: reportMetadata,
   })
+  const openActionForm = (description: string, type: 'corrective' | 'preventive') => {
+    const record = detail.data
+    if (!record || !description.trim()) return
+    const token = crypto.randomUUID()
+    sessionStorage.setItem(`investigation-action:${token}`, JSON.stringify({
+      incidentId: record.investigation.incident_id,
+      incidentReference: record.incident.reference_number,
+      incidentTitle: null,
+      description: description.trim(),
+      type,
+    }))
+    window.location.hash = `#corrective-actions?prefill=${token}`
+  }
 
   const setMethodValue = (value: RootCauseMethod | '') => {
     setMethod(value)
@@ -760,6 +798,26 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
             <Field label="Practical actions (optional)">
               <Textarea value={practicalActions} onChange={(event) => setPracticalActions(event.target.value)} rows={4} maxLength={10000} />
             </Field>
+            {canCreateAction && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!recommendationsSummary.trim()}
+                  onClick={() => openActionForm(recommendationsSummary, 'corrective')}
+                >
+                  Create corrective action
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!practicalActions.trim()}
+                  onClick={() => openActionForm(practicalActions, 'preventive')}
+                >
+                  Create preventive action
+                </Button>
+              </div>
+            )}
             {detail.data.linked_actions.length > 0 && (
               <p className="text-sm text-muted">Existing corrective or preventive actions linked to this incident are shown in the Linked actions section.</p>
             )}
@@ -825,6 +883,32 @@ export function InvestigationDialog({ client, investigationId, onClose, onVerifi
               </div>
             )) : <p className="text-sm text-muted">No linked actions.</p>}
           </Card>
+
+          {audit.data?.allowed && (
+            <Card className="grid gap-3 p-4 shadow-none">
+              <div>
+                <h3 className="font-semibold text-foreground">Audit trail</h3>
+                <p className="text-sm text-muted">Read-only investigation access and workflow history.</p>
+              </div>
+              {audit.isFetching && <p className="text-sm text-muted">Refreshing audit trail…</p>}
+              {audit.isError && <Alert tone="danger">{audit.error.message}</Alert>}
+              {audit.data.entries.length ? (
+                <ol className="grid gap-2">
+                  {audit.data.entries.map((entry) => (
+                    <li key={entry.id} className="grid gap-0.5 border-b border-line pb-2 last:border-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-foreground">{entry.fullName || 'Former user'} · {entry.action}</span>
+                        <time className="text-xs text-muted">{formatTime(entry.occurredAt)}</time>
+                      </div>
+                      <span className="font-mono text-xs text-muted">{entry.incidentId}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-muted">No audit entries have been recorded yet.</p>
+              )}
+            </Card>
+          )}
 
           {!canEdit && <Alert tone="warning">{detail.data.investigation.status === 'completed'
             ? 'This investigation is closed and read-only.'

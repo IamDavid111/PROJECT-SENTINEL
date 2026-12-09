@@ -23,6 +23,22 @@ import_map = "./functions/sanitize-anonymous-evidence/deno.json"
 enabled = true
 verify_jwt = true
 
+[functions.compliance-reminder-dispatch]
+enabled = true
+verify_jwt = false
+
+[functions.investigation-notifications]
+enabled = true
+verify_jwt = false
+
+[functions.get_lesson_attachment_url]
+enabled = true
+verify_jwt = true
+
+[functions.lessons-notifications]
+enabled = true
+verify_jwt = false
+
 [api]
 enabled = true
 # Port to use for the API URL.

@@ -97,7 +97,7 @@ export function calculateSafetySnapshot(
   const uncategorized = selected.filter((row) => !row.incident_category?.trim()).length
   const highRisk = selected.filter(isHigh)
   const openHighRisk = highRisk.filter(isOpen)
-  const windowIncidentCounts = calculateIncidentStatusCounts(selected)
+  const windowIncidentCounts = dataset.aggregateCounts ?? calculateIncidentStatusCounts(selected)
   const reportReasons = [
     ...(!sourceComplete('incidents') ? ['Incident retrieval is incomplete.'] : []),
     ...(missingReportedAt ? ['Some authorized reports have missing or invalid reporting timestamps.'] : []),
@@ -108,8 +108,9 @@ export function calculateSafetySnapshot(
     .filter((row) => !isDraftIncidentStatus(row.status) && (!scope.siteId || row.site_id === scope.siteId)
       && (allTime || between(basisValue(row), start, end)))
     .map((row) => [row.id, row])).values()]
-  const incidentListCounts = calculateIncidentStatusCounts(incidentListRows)
-  const nearMissCount = incidentListRows.filter((row) => normalizeIncidentReportType(row.report_type) === 'near_miss').length
+  const incidentListCounts = dataset.aggregateCounts ?? calculateIncidentStatusCounts(incidentListRows)
+  const nearMissCount = dataset.aggregateCounts?.nearMisses
+    ?? incidentListRows.filter((row) => normalizeIncidentReportType(row.report_type) === 'near_miss').length
   // Outstanding means unfinished under the existing workflow, including work awaiting verification.
   // It is a current backlog, not actions attached only to newly reported incidents.
   const outstandingActions = [...new Map(actions.map((row) => [row.id, row])).values()]

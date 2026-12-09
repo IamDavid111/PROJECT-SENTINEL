@@ -40,7 +40,7 @@ function RegisterHeader({ title, description, windowLabel }: { title: string; de
 export function IncidentRegister({ metrics, windowLabel }: { metrics: DashboardMetric[]; windowLabel: string }) {
   const metricsByKey = byKey(metrics)
   return (
-    <Card className="flex h-full flex-col shadow-none">
+    <Card className="dashboard-card-hover flex h-full flex-col shadow-none">
       <RegisterHeader title="Incident register" description="Counts in the selected window" windowLabel={windowLabel} />
       <div className="grid px-5 pb-2">
         {incidentKeys.map((key) => {
@@ -68,7 +68,7 @@ export function IncidentRegister({ metrics, windowLabel }: { metrics: DashboardM
 export function ActionRegister({ metrics, actionHref, windowLabel }: { metrics: DashboardMetric[]; actionHref: string; windowLabel: string }) {
   const metricsByKey = byKey(metrics)
   return (
-    <Card className="flex h-full flex-col shadow-none">
+    <Card className="dashboard-card-hover flex h-full flex-col shadow-none">
       <RegisterHeader title="Action register" description="Open and closed by action type" windowLabel={windowLabel} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-5 px-5 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
         <span>Type</span>

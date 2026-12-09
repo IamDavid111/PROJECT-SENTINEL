@@ -96,6 +96,7 @@ export function InvestigationTeamsSection({ client, organizationId, severities }
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['investigation-team-members'] })
       queryClient.invalidateQueries({ queryKey: ['investigation-team-candidates'] })
+      queryClient.invalidateQueries({ queryKey: ['my-investigation-teams'] })
     },
   })
 
@@ -111,6 +112,7 @@ export function InvestigationTeamsSection({ client, organizationId, severities }
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['investigation-team-members'] })
       queryClient.invalidateQueries({ queryKey: ['investigation-team-candidates'] })
+      queryClient.invalidateQueries({ queryKey: ['my-investigation-teams'] })
     },
   })
 

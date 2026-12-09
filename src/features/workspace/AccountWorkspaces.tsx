@@ -8,9 +8,10 @@ import { NotificationPreferencesWorkspace } from '../administration/Notification
 import { ProfileWorkspace } from '../administration/ProfileWorkspace'
 import { MyReportsPage } from '../incidents/MyReportsPage'
 import { ActionsWorkspace } from '../qhse/ActionsWorkspace'
+import { InvestigationDashboard } from '../qhse/InvestigationDashboard'
 
 type AccountTab = 'user-profile' | 'notification-preferences' | 'activity-log'
-type WorkspaceTab = 'my-reports' | 'assigned-actions'
+type WorkspaceTab = 'my-reports' | 'assigned-actions' | 'investigation-dashboard'
 
 function requestedTab(): string | null {
   const [route, query = ''] = window.location.hash.slice(1).split('?')
@@ -19,15 +20,17 @@ function requestedTab(): string | null {
   if (route === 'activity-log') return 'activity-log'
   if (route === 'my-reports') return 'my-reports'
   if (route === 'assigned-actions') return 'assigned-actions'
+  if (route === 'investigation-dashboard') return 'investigation-dashboard'
   return new URLSearchParams(query).get('tab')
 }
 
-export function MyAccountWorkspace({ userId, organizationId, email, canViewProfile, canViewActivity }: {
+export function MyAccountWorkspace({ userId, organizationId, email, canViewProfile, canViewActivity, canManagePublishNotifications }: {
   userId: string
   organizationId: string
   email: string
   canViewProfile: boolean
   canViewActivity: boolean
+  canManagePublishNotifications: boolean
 }) {
   const availableTabs: { id: AccountTab; label: string }[] = [
     ...(canViewProfile ? [
@@ -51,14 +54,14 @@ export function MyAccountWorkspace({ userId, organizationId, email, canViewProfi
     content: activeTab !== tab.id ? null : tab.id === 'user-profile'
       ? <ProfileWorkspace userId={userId} organizationId={organizationId} email={email} />
       : tab.id === 'notification-preferences'
-        ? <NotificationPreferencesWorkspace userId={userId} organizationId={organizationId} />
+        ? <NotificationPreferencesWorkspace userId={userId} organizationId={organizationId} canManagePublishNotifications={canManagePublishNotifications} />
         : <ActivityLogWorkspace organizationId={organizationId} />,
   }))
 
   return <Tabs items={items} value={activeTab} onChange={selectTab} />
 }
 
-export function MyWorkspace({ client, organizationId, userId, canViewAllIncidents, canCloseIncidents, canExportReports, canManageActions, canViewAllAssignedActions }: {
+export function MyWorkspace({ client, organizationId, userId, canViewAllIncidents, canCloseIncidents, canExportReports, canManageActions, canViewAllAssignedActions, investigationTeams, canCreateAction }: {
   client: SupabaseClient
   organizationId: string
   userId: string
@@ -67,11 +70,17 @@ export function MyWorkspace({ client, organizationId, userId, canViewAllIncident
   canExportReports: boolean
   canManageActions: boolean
   canViewAllAssignedActions: boolean
+  investigationTeams: string[]
+  canCreateAction: boolean
 }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
     const requested = requestedTab()
-    return requested === 'assigned-actions' ? 'assigned-actions' : 'my-reports'
+    if (requested === 'investigation-dashboard' && investigationTeams.length === 0) return 'my-reports'
+    return requested === 'assigned-actions' || requested === 'investigation-dashboard' ? requested : 'my-reports'
   })
+  const visibleActiveTab = requestedTab() === 'investigation-dashboard' && investigationTeams.length
+    ? 'investigation-dashboard'
+    : activeTab
   const assignedCount = useQuery({
     queryKey: ['assigned-action-count', organizationId, userId],
     queryFn: async () => {
@@ -97,18 +106,25 @@ export function MyWorkspace({ client, organizationId, userId, canViewAllIncident
     {
       id: 'my-reports',
       label: 'My Reports',
-      content: activeTab === 'my-reports'
+      content: visibleActiveTab === 'my-reports'
         ? <MyReportsPage supabase={client} scope="own" canViewAll={canViewAllIncidents} canClose={canCloseIncidents} canExport={canExportReports} />
         : null,
     },
     {
       id: 'assigned-actions',
       label: <span className="inline-flex items-center gap-2">Assigned Actions {assignedCount.data !== undefined && <Badge tone="neutral" aria-label={`${assignedCount.data} open assigned actions`}>{assignedCount.data}</Badge>}</span>,
-      content: activeTab === 'assigned-actions'
+      content: visibleActiveTab === 'assigned-actions'
         ? <ActionsWorkspace supabase={client} canManage={canManageActions} assignedOnly canViewAllAssignedActions={canViewAllAssignedActions} />
         : null,
     },
+    ...(investigationTeams.length ? [{
+      id: 'investigation-dashboard',
+      label: 'Investigation Dashboard',
+      content: visibleActiveTab === 'investigation-dashboard'
+        ? <InvestigationDashboard client={client} teams={investigationTeams} canCreateAction={canCreateAction} />
+        : null,
+    }] : []),
   ]
 
-  return <Tabs items={items} value={activeTab} onChange={selectTab} />
+  return <Tabs items={items} value={visibleActiveTab} onChange={selectTab} />
 }

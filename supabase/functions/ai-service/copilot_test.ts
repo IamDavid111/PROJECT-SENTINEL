@@ -40,9 +40,10 @@ Deno.test('Copilot requests require sessions and reject identity/instruction/fil
 })
 
 Deno.test('provider schema bounds citation lists to the local answer contract', () => {
-  equal(copilotProviderFormat.schema.properties.metricKeys.maxItems, 5)
   equal(copilotProviderFormat.schema.properties.sourceIds.maxItems, 12)
   equal(copilotProviderFormat.schema.properties.sourceIds.items.maxLength, 100)
+  equal('metricKeys' in copilotProviderFormat.schema.properties, false)
+  equal('limitations' in copilotProviderFormat.schema.properties, false)
 })
 
 Deno.test('Copilot context and rendered metrics equal canonical calculations; citations use server labels', async () => {
@@ -52,9 +53,12 @@ Deno.test('Copilot context and rendered metrics equal canonical calculations; ci
   equal(grounding.context.metrics, snapshot.metrics)
   const evidence = grounding.context.evidence[0]
   const result = validateCopilotAnswer(JSON.stringify({ ...answer, sourceIds: [evidence.key] }), grounding)
-  assert(result.text.includes(`risk: ${JSON.stringify(snapshot.metrics.risk)}`), 'Canonical score changed')
+  assert(result.text.includes(answer.interpretation), 'AI interpretation changed')
+  assert(!result.text.includes('Observed authorized data') && !result.text.includes('Data limitations'), 'Removed response sections were rendered')
   equal(result.citations, [{ sourceType: 'operational_record', sourceId: evidence.key, label: evidence.label }])
-  assert(result.text.includes('Procedure/regulatory/document knowledge is never part of operational data'), 'Mandatory knowledge-separation notice lost')
+  equal(result.presentation.observations, [])
+  equal(result.presentation.limitations, answer.limitations)
+  equal(result.presentation.serverLimitations, [])
   equal(result.knowledgeSourceIds, [])
   // Knowledge citations must come from the IDs supplied in this request only.
   let rejected = false
@@ -68,7 +72,7 @@ Deno.test('Copilot rejects forged, knowledge, duplicate and trimmed-away citatio
   const grounding = await buildCopilotGrounding(data, snapshotOf(data), 'Risk')
   const key = grounding.context.evidence[0].key
   for (const output of [
-    'not JSON', JSON.stringify({ ...answer, limitations: '' }),
+    'not JSON', JSON.stringify({ ...answer, interpretation: '' }),
     JSON.stringify({ ...answer, sourceIds: [`incidents:${id(999)}`] }),
     JSON.stringify({ ...answer, sourceIds: ['knowledge_document:manual'] }),
     JSON.stringify({ ...answer, sourceIds: [key], url: 'https://invented.invalid' }),
@@ -328,7 +332,7 @@ Deno.test('Grounded handler enforces caller retrieval, session/audit linkage and
     equal(providerCalls, generated || ['forged_citation', 'knowledge_forged', 'malformed_answer', 'provider_failure', 'timeout'].includes(scenario) ? 1 : 0)
     if (scenario.startsWith('foreign_')) continue
     equal(auditWrites[0].feature, 'safety_copilot')
-    equal(auditWrites[0].prompt_version, 'safety-copilot-grounded-v2')
+    equal(auditWrites[0].prompt_version, 'safety-copilot-grounded-v3')
     if (['session_denied', 'other_session', 'denied'].includes(scenario)) continue
     equal(finishes.length, 1)
     equal(finishes[0].p_request_id, auditWrites[0].request_id)
@@ -359,9 +363,8 @@ Deno.test('Grounded handler enforces caller retrieval, session/audit linkage and
       }
       equal(completion.response_metadata.knowledge_retrieval, scenario === 'knowledge' ? 'available' : scenario === 'knowledge_denied' ? 'denied' : 'no_match')
       const saved = finishes[0].p_completion as { answer_presentation: { observations: Array<{ key: string; value: string }>; serverLimitations: string[] } }
-      assert(saved.answer_presentation.observations.some((item) => item.key === 'highRisk'), 'Structured facts not persisted with conversation')
-      assert(saved.answer_presentation.serverLimitations.some((item) => item.includes(scenario === 'knowledge_denied' ? 'cannot access the QHSE knowledge'
-        : scenario === 'knowledge' ? 'knowledge excerpts you may access were supplied' : 'No approved, current QHSE knowledge')), 'Knowledge status not disclosed')
+      equal(saved.answer_presentation.observations, [])
+      equal(saved.answer_presentation.serverLimitations, [])
       assert(!('answer_presentation' in completion.response_metadata), 'Generated content leaked into long-lived audit')
       const savedAccess = finishes[0].p_completion as { access_sources: Record<string, string[]> }
       equal(Object.keys(savedAccess.access_sources).length, scenario === 'knowledge' ? 9 : 8)

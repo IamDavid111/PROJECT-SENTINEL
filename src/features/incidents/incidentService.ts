@@ -5,7 +5,9 @@ import type { IncidentDetail, IncidentDraftInput, IncidentEvidence, IncidentList
 import { incidentReportTypes } from './incidentTypes'
 import { incidentSeverityFilterPatterns, openIncidentStatuses } from '../../../supabase/functions/_shared/incidentReportFilters'
 
-const defaultPageSize = 25
+const defaultPageSize = 20
+const incidentSummaryColumns = 'id, organization_id, reference_number, report_type, status, title, occurred_at, reported_at, site_id, facility_id, location, department, shift, severity, potential_severity, incident_category, is_anonymous, created_by, created_at, updated_at'
+const incidentDetailColumns = 'id, organization_id, reference_number, report_type, status, title, description, occurred_at, reported_at, site_id, facility_id, location, department, shift, work_activity_context, is_anonymous, reported_by, created_by, contractor_involved, contractor_organization, severity, potential_severity, incident_category, environmental_impact, injury_or_illness, property_damage, work_related, immediate_correction, priority, gps_coordinates, weather_conditions, equipment_involved, people_involved, witnesses, potential_root_cause, digital_signature, accuracy_confirmed, draft_stage, created_at, updated_at'
 const megabyte = 1024 * 1024
 const totalEvidenceLimit = 250 * megabyte
 const photoLimit = 10 * megabyte
@@ -182,8 +184,35 @@ export async function getOrganizationContext(client: SupabaseClient): Promise<Or
   return { userId: user.id, organizationId: profile.organization_id }
 }
 
-export async function getIncidents(client: SupabaseClient, filters: IncidentListFilters = {}, scope: IncidentListScope = 'organization'): Promise<IncidentListResult> {
-  const context = await getOrganizationContext(client)
+async function getLinkedActionIncidentIds(client: SupabaseClient, organizationId: string, incidentFilter: IncidentListFilters['incidentFilter']) {
+  if (incidentFilter !== 'investigation' && incidentFilter !== 'corrective_action' && incidentFilter !== 'preventive_action') return null
+  let actionQuery = client.from('actions')
+    .select('incident_id')
+    .eq('organization_id', organizationId)
+    .not('incident_id', 'is', null)
+    .eq('type', incidentFilter === 'corrective_action' ? 'corrective' : incidentFilter === 'preventive_action' ? 'preventive' : 'investigation')
+  actionQuery = actionQuery.order('incident_id')
+  const linkedIncidentIds = new Set<string>()
+  for (let offset = 0; ; offset += 500) {
+    const { data: linkedActions, error: linkedActionsError } = await actionQuery.range(offset, offset + 499)
+    if (linkedActionsError) throw new Error('Unable to filter incidents by their assigned actions.')
+    for (const action of linkedActions || []) {
+      if (action.incident_id) linkedIncidentIds.add(action.incident_id)
+    }
+    if (!linkedActions || linkedActions.length < 500) break
+  }
+  return [...linkedIncidentIds]
+}
+
+async function queryIncidents(
+  client: SupabaseClient,
+  filters: IncidentListFilters = {},
+  scope: IncidentListScope = 'organization',
+  countOnly = false,
+  suppliedContext?: OrganizationContext,
+  suppliedActionIncidentIds?: string[] | null,
+): Promise<IncidentListResult> {
+  const context = suppliedContext || await getOrganizationContext(client)
   const page = filters.page || 1
   const pageSize = filters.pageSize || defaultPageSize
   const from = (page - 1) * pageSize
@@ -191,7 +220,7 @@ export async function getIncidents(client: SupabaseClient, filters: IncidentList
   let query = (scope === 'own'
     ? client.rpc('get_my_incidents', undefined, { count: 'exact' })
     : client.from('incidents'))
-    .select('id, organization_id, reference_number, report_type, status, title, description, occurred_at, reported_at, site_id, facility_id, location, department, shift, work_activity_context, is_anonymous, reported_by, created_by, contractor_involved, contractor_organization, severity, potential_severity, incident_category, environmental_impact, injury_or_illness, property_damage, work_related, immediate_correction, priority, gps_coordinates, weather_conditions, equipment_involved, people_involved, witnesses, potential_root_cause, digital_signature, accuracy_confirmed, draft_stage, created_at, updated_at', { count: 'exact' })
+    .select(countOnly ? 'id' : incidentSummaryColumns, { count: 'exact', head: countOnly })
     .eq('organization_id', context.organizationId)
     .order('created_at', { ascending: false })
     .range(from, to)
@@ -225,22 +254,7 @@ export async function getIncidents(client: SupabaseClient, filters: IncidentList
   if (filters.dateTo) query = query.lte('occurred_at', `${filters.dateTo}T23:59:59.999Z`)
 
   if (filters.incidentFilter === 'investigation' || filters.incidentFilter === 'corrective_action' || filters.incidentFilter === 'preventive_action') {
-    let actionQuery = client.from('actions')
-      .select('incident_id')
-      .eq('organization_id', context.organizationId)
-      .not('incident_id', 'is', null)
-      .eq('type', filters.incidentFilter === 'corrective_action' ? 'corrective' : filters.incidentFilter === 'preventive_action' ? 'preventive' : 'investigation')
-    actionQuery = actionQuery.order('incident_id')
-    const linkedIncidentIds = new Set<string>()
-    for (let offset = 0; ; offset += 500) {
-      const { data: linkedActions, error: linkedActionsError } = await actionQuery.range(offset, offset + 499)
-      if (linkedActionsError) throw new Error('Unable to filter incidents by their assigned actions.')
-      for (const action of linkedActions || []) {
-        if (action.incident_id) linkedIncidentIds.add(action.incident_id)
-      }
-      if (!linkedActions || linkedActions.length < 500) break
-    }
-    const incidentIds = [...linkedIncidentIds]
+    const incidentIds = suppliedActionIncidentIds ?? await getLinkedActionIncidentIds(client, context.organizationId, filters.incidentFilter) ?? []
     if (!incidentIds.length) return { items: [], page, pageSize, total: 0 }
     query = query.in('id', incidentIds)
   }
@@ -248,7 +262,11 @@ export async function getIncidents(client: SupabaseClient, filters: IncidentList
   const { data, error, count } = await query
   if (error) throw new Error('Unable to load incident reports.')
   if (data !== null && !Array.isArray(data)) throw new Error('Invalid incident report response.')
-  return { items: (data || []).map(toIncidentSummary), page, pageSize, total: count || 0 }
+  return { items: ((data || []) as unknown as IncidentRow[]).map(toIncidentSummary), page, pageSize, total: count || 0 }
+}
+
+export async function getIncidents(client: SupabaseClient, filters: IncidentListFilters = {}, scope: IncidentListScope = 'organization'): Promise<IncidentListResult> {
+  return queryIncidents(client, filters, scope)
 }
 
 // Fetch every incident matching the current filters/scope (not just one page).
@@ -279,13 +297,15 @@ export async function getIncidentTypeCounts(
   scope: IncidentListScope = 'organization',
 ): Promise<{ byType: Record<string, number>; open: number; closed: number }> {
   const base = { ...filters, page: 1, pageSize: 1 }
+  const context = await getOrganizationContext(client)
+  const actionIncidentIds = await getLinkedActionIncidentIds(client, context.organizationId, filters.incidentFilter)
   const [typeEntries, openResult, closedResult] = await Promise.all([
     Promise.all(incidentReportTypes.map(async (reportType) => {
-      const result = await getIncidents(client, { ...base, reportType }, scope)
+      const result = await queryIncidents(client, { ...base, reportType }, scope, true, context, actionIncidentIds)
       return [reportType, result.total] as const
     })),
-    getIncidents(client, { ...base, status: 'open' }, scope),
-    getIncidents(client, { ...base, status: 'closed' }, scope),
+    queryIncidents(client, { ...base, status: 'open' }, scope, true, context, actionIncidentIds),
+    queryIncidents(client, { ...base, status: 'closed' }, scope, true, context, actionIncidentIds),
   ])
   return { byType: Object.fromEntries(typeEntries), open: openResult.total, closed: closedResult.total }
 }
@@ -295,7 +315,7 @@ export async function getIncidentSummary(client: SupabaseClient, incidentId: str
   const context = await getOrganizationContext(client)
   const { data, error } = await client
     .from('incidents')
-    .select('*')
+    .select(incidentSummaryColumns)
     .eq('id', incidentId)
     .eq('organization_id', context.organizationId)
     .single()
@@ -307,7 +327,7 @@ export async function getIncident(client: SupabaseClient, incidentId: string): P
   const context = await getOrganizationContext(client)
   const { data: visibleIncident, error: incidentError } = await client
     .from('incidents')
-    .select('*')
+    .select(incidentDetailColumns)
     .eq('id', incidentId)
     .eq('organization_id', context.organizationId)
     .maybeSingle()
@@ -318,6 +338,7 @@ export async function getIncident(client: SupabaseClient, incidentId: string): P
     if (error || !data || data.is_anonymous !== true || data.organization_id !== context.organizationId) throw new Error('Incident report not found.')
     incident = data
   }
+  if (!incident) throw new Error('Incident report not found.')
 
   const [{ data: people, error: peopleError }, { data: evidence, error: evidenceError }] = await Promise.all([
     client.from('incident_people').select('*').eq('incident_id', incidentId).eq('organization_id', context.organizationId).order('created_at'),
@@ -486,7 +507,7 @@ export async function submitIncident(client: SupabaseClient, incidentId: string,
   const validated = incidentSubmissionSchema.safeParse(normalizeSubmission(input))
   if (!validated.success) throw new Error(validated.error.issues[0]?.message || 'Incident submission is invalid.')
   const context = await getOrganizationContext(client)
-  const { data, error } = await client.from('incidents').update({ ...toIncidentPayload(validated.data), status: 'submitted', reported_at: new Date().toISOString() }).eq('id', incidentId).eq('organization_id', context.organizationId).eq('created_by', context.userId).eq('status', 'draft').select('*').single()
+  const { data, error } = await client.from('incidents').update({ ...toIncidentPayload(validated.data), status: 'submitted', reported_at: new Date().toISOString() }).eq('id', incidentId).eq('organization_id', context.organizationId).eq('created_by', context.userId).eq('status', 'draft').select(incidentSummaryColumns).single()
   if (error || !data) throw new Error(error?.message || 'Unable to submit the incident report.')
   await client.from('activity_logs').insert({ organization_id: context.organizationId, user_id: context.userId, activity: 'Incident submitted', metadata: { incident_id: incidentId, report_type: validated.data.reportType } })
   await client.from('activity_logs').insert({ organization_id: context.organizationId, user_id: context.userId, activity: 'Incident status changed', metadata: { incident_id: incidentId, from_status: 'draft', to_status: 'submitted' } })

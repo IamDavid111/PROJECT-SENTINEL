@@ -45,6 +45,7 @@ export function MyReportsFilters({ filters, selectedScope, canViewAll, isFetchin
             onChange={(value) => onFilterChange('search', value)}
             placeholder="Search reference, title, reporter, site"
             label="Search incidents"
+            debounceMs={300}
           />
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" loading={isFetching} onClick={onRefresh}>

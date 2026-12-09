@@ -3,7 +3,7 @@ import { CheckCircle2, CircleAlert, ClipboardCheck, ClipboardList, Eye, FileWarn
 import type { LucideIcon } from 'lucide-react'
 
 import type { DashboardActivity, DashboardFilters, DashboardIncident, DashboardMetric, DashboardSnapshot } from './types'
-import { calculateIncidentStatusCounts, effectiveIncidentSeverityLabel, incidentSeverityFilterPatterns, normalizeIncidentReportType } from '../../../supabase/functions/_shared/incidentReportFilters'
+import { normalizeIncidentSeverity } from '../../../supabase/functions/_shared/incidentReportFilters'
 
 const dateRangeDays: Record<DashboardFilters['dateRange'], number | null> = {
   '7d': 7,
@@ -59,31 +59,42 @@ function configuredActiveNames(value: unknown): string[] {
   })
 }
 
-type DashboardIncidentRow = {
-  id: string
-  reference_number: string
-  title: string
-  report_type: string
-  status: string
-  occurred_at: string | null
-  reported_at: string | null
-  created_at: string
-  location: string | null
-  site_id: string | null
-  department: string | null
-  shift: string | null
-  severity: string | null
-  potential_severity: string | null
-  incident_category: string | null
+type DashboardDistributionRow = { name: string; value: number }
+type DashboardIncidentAnalytics = {
+  counts: {
+    total: number
+    open: number
+    resolved: number
+    closed: number
+    highRisk: number
+    openHighRisk: number
+    closedHighRisk: number
+    nearMisses: number
+  }
+  recent: Array<{
+    id: string
+    reference_number: string
+    title: string
+    report_type: string
+    status: string
+    occurred_at: string | null
+    location: string | null
+    severity: string | null
+  }>
+  trend: Array<{ year: number; month: number; incidents: number; nearMisses: number }>
+  severities: DashboardDistributionRow[]
+  types: DashboardDistributionRow[]
+  departments: DashboardDistributionRow[]
+  sites: DashboardDistributionRow[]
 }
 
-function configuredDistribution(configuredNames: string[], values: Array<string | null | undefined>) {
+function configuredDistribution(configuredNames: string[], rows: DashboardDistributionRow[]) {
   const counts = new Map(configuredNames.map((name) => [name, 0]))
-  values.forEach((value) => {
-    const name = value?.trim()
+  rows.forEach((row) => {
+    const name = row.name?.trim()
     if (!name) return
     const configuredName = configuredNames.find((candidate) => candidate.toLowerCase() === name.toLowerCase())
-    counts.set(configuredName || name, (counts.get(configuredName || name) || 0) + 1)
+    counts.set(configuredName || name, (counts.get(configuredName || name) || 0) + Number(row.value || 0))
   })
   return [...counts.entries()]
     .map(([name, value]) => ({ name, value }))
@@ -135,7 +146,7 @@ export async function getDashboardSnapshot(
   if (since) activityQuery = activityQuery.gte('created_at', since)
 
   const { data, error } = await activityQuery
-  if (error) throw new Error('Unable to load dashboard activity.')
+  if (error) throw new Error(`Unable to load dashboard activity: ${error.message}`, { cause: error })
 
   const [{ data: settings, error: settingsError }, { data: organizationSites, error: sitesError }] = await Promise.all([
     client
@@ -149,55 +160,51 @@ export async function getDashboardSnapshot(
       .eq('organization_id', organizationId)
       .order('name'),
   ])
-  if (settingsError || sitesError) throw new Error('Unable to load organization dashboard configuration.')
+  if (settingsError || sitesError) {
+    throw new Error(`Unable to load organization dashboard configuration: ${(settingsError || sitesError)?.message}`, {
+      cause: settingsError || sitesError,
+    })
+  }
 
   const selectedSiteId = filters.site === 'all'
     ? null
     : organizationSites?.find((site) => site.name.trim().toLowerCase() === filters.site.trim().toLowerCase())?.id ?? '00000000-0000-0000-0000-000000000000'
 
-  let filteredIncidentQuery = client
-    .from('incidents')
-    .select('id, reference_number, title, report_type, status, occurred_at, reported_at, created_at, location, site_id, department, shift, severity, potential_severity, incident_category')
-    .eq('organization_id', organizationId)
-    .neq('status', 'draft')
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-  const dateColumn = filters.dateBasis === 'reported' ? 'reported_at' : 'occurred_at'
-  if (since) filteredIncidentQuery = filteredIncidentQuery.gte(dateColumn, since)
-  if (selectedSiteId) filteredIncidentQuery = filteredIncidentQuery.eq('site_id', selectedSiteId)
-  if (filters.department !== 'all') filteredIncidentQuery = filteredIncidentQuery.eq('department', filters.department)
-  if (filters.severity !== 'all') {
-    const severityPatterns = incidentSeverityFilterPatterns(filters.severity)
-    filteredIncidentQuery = filteredIncidentQuery.or(severityPatterns.flatMap((pattern) => [`severity.ilike.${pattern}`, `potential_severity.ilike.${pattern}`]).join(','))
+  const severityFilter = filters.severity === 'all' ? null : normalizeIncidentSeverity(filters.severity) || filters.severity
+  const [{ data: analyticsData, error: analyticsError }, { data: operationsMetrics, error: operationsMetricsError }] = await Promise.all([
+    client.rpc('get_dashboard_incident_analytics', {
+      p_organization_id: organizationId,
+      p_since: since,
+      p_site_id: selectedSiteId,
+      p_department: filters.department === 'all' ? null : filters.department,
+      p_severity: severityFilter,
+      p_incident_categories: filters.incidentType === 'all' ? null : incidentCategoryValues(filters.incidentType),
+      p_shift: filters.shift === 'all' ? null : filters.shift,
+      p_date_basis: filters.dateBasis,
+    }),
+    client.rpc('get_inspection_action_metrics', {
+      p_since: since,
+      p_site_id: selectedSiteId,
+    }),
+  ])
+  if (analyticsError) throw new Error(`Unable to load incident dashboard metrics: ${analyticsError.message}`, { cause: analyticsError })
+  if (!analyticsData || typeof analyticsData !== 'object' || Array.isArray(analyticsData)) {
+    throw new Error('Unable to load incident dashboard metrics: invalid aggregate response.')
   }
-  if (filters.incidentType !== 'all') filteredIncidentQuery = filteredIncidentQuery.in('incident_category', incidentCategoryValues(filters.incidentType))
-  if (filters.shift !== 'all') filteredIncidentQuery = filteredIncidentQuery.eq('shift', filters.shift)
-
-  const { data: operationsMetrics, error: operationsMetricsError } = await client.rpc('get_inspection_action_metrics', {
-    p_since: since,
-    p_site_id: selectedSiteId,
-  })
-  if (operationsMetricsError) throw new Error('Unable to load inspection and action dashboard metrics.')
+  if (operationsMetricsError) {
+    throw new Error(`Unable to load inspection and action dashboard metrics: ${operationsMetricsError.message}`, { cause: operationsMetricsError })
+  }
+  const analytics = analyticsData as DashboardIncidentAnalytics
   const metricsRow = Array.isArray(operationsMetrics) ? operationsMetrics[0] : null
 
-  const incidentRows: DashboardIncidentRow[] = []
-  // Chart distributions need every matching row, so fetch them in bounded pages instead of one unbounded request.
-  const incidentPageSize = 500
-  for (let offset = 0; ; offset += incidentPageSize) {
-    const { data: page, error: pageError } = await filteredIncidentQuery.range(offset, offset + incidentPageSize - 1)
-    if (pageError) throw new Error('Unable to load incident dashboard metrics.')
-    incidentRows.push(...(page || []) as DashboardIncidentRow[])
-    if (!page || page.length < incidentPageSize) break
-  }
-  const incidentStatusCounts = calculateIncidentStatusCounts(incidentRows)
   const incidentMetricValues: Record<string, number> = {
-    'total-incidents': incidentStatusCounts.total,
-    'open-incidents': incidentStatusCounts.open,
-    'resolved-incidents': incidentStatusCounts.closed,
-    'high-risk-incidents': incidentStatusCounts.highRisk,
-    'open-high-risk-incidents': incidentStatusCounts.openHighRisk,
-    'closed-high-risk-incidents': incidentStatusCounts.closedHighRisk,
-    'near-misses': incidentRows.filter((incident) => normalizeIncidentReportType(incident.report_type) === 'near_miss').length,
+    'total-incidents': analytics.counts.total,
+    'open-incidents': analytics.counts.open,
+    'resolved-incidents': analytics.counts.resolved,
+    'high-risk-incidents': analytics.counts.highRisk,
+    'open-high-risk-incidents': analytics.counts.openHighRisk,
+    'closed-high-risk-incidents': analytics.counts.closedHighRisk,
+    'near-misses': analytics.counts.nearMisses,
     'inspections-completed': Number(metricsRow?.inspections_completed || 0),
   }
   // Only keys present in incidentMetricValues have live counts; all other metric cards remain explicitly unavailable.
@@ -232,7 +239,12 @@ export async function getDashboardSnapshot(
     const { count, error: actionError } = await query
     return { definition, count, error: actionError }
   }))
-  if (actionMetricResults.some((result) => result.error)) throw new Error('Unable to load dashboard action metrics.')
+  const actionMetricFailure = actionMetricResults.find((result) => result.error)
+  if (actionMetricFailure) {
+    throw new Error(`Unable to load dashboard action metrics: ${actionMetricFailure.error?.message}`, {
+      cause: actionMetricFailure.error,
+    })
+  }
   const actionMetrics: DashboardMetric[] = actionMetricResults.map(({ definition, count }) => ({
     key: definition.key,
     label: definition.label,
@@ -243,8 +255,7 @@ export async function getDashboardSnapshot(
     available: true,
     tone: definition.status === 'open' ? 'orange' : 'green',
   }))
-  const siteNames = new Map((organizationSites || []).map((site) => [site.id, site.name]))
-  const recentIncidents = incidentRows.slice(0, 5).map((incident) => ({
+  const recentIncidents = analytics.recent.map((incident) => ({
     id: incident.id,
     referenceNumber: incident.reference_number,
     title: incident.title,
@@ -260,26 +271,18 @@ export async function getDashboardSnapshot(
   const configuredSites = configuredActiveNames(settings?.operational_sites)
   const configuredSeverities = configuredActiveNames(settings?.severity_levels)
   // Group timestamps by the browser's local calendar month; rows without a valid occurrence time are skipped.
-  const trendBuckets = new Map<string, { label: string; incidents: number; nearMisses: number }>()
-  incidentRows.forEach((incident) => {
-    const trendDate = filters.dateBasis === 'reported' ? incident.reported_at : incident.occurred_at
-    if (!trendDate) return
-    const date = new Date(trendDate)
-    if (Number.isNaN(date.getTime())) return
-    const key = `${date.getFullYear()}-${date.getMonth()}`
-    const bucket = trendBuckets.get(key) || { label: monthLabel(date), incidents: 0, nearMisses: 0 }
-    if (normalizeIncidentReportType(incident.report_type) === 'near_miss') bucket.nearMisses += 1
-    else bucket.incidents += 1
-    trendBuckets.set(key, bucket)
-  })
-  const incidentTrend = [...trendBuckets.entries()].sort(([first], [second]) => first.localeCompare(second)).map(([, value]) => value)
-  const incidentSeverity = configuredDistribution(configuredSeverities, incidentRows.map((incident) => {
-    const label = effectiveIncidentSeverityLabel(incident.severity, incident.potential_severity)
-    return label === 'Not set' ? null : label
+  const incidentTrend = analytics.trend.map((bucket) => ({
+    label: monthLabel(new Date(bucket.year, bucket.month - 1, 1)),
+    incidents: bucket.incidents,
+    nearMisses: bucket.nearMisses,
   }))
-  const incidentTypes = configuredDistribution(configuredIncidentTypes, incidentRows.map((incident) => incident.incident_category))
-  const departmentComparison = configuredDistribution(configuredDepartments, incidentRows.map((incident) => incident.department))
-  const siteComparison = configuredDistribution(configuredSites, incidentRows.map((incident) => incident.site_id ? siteNames.get(incident.site_id) : null))
+  const incidentSeverity = configuredDistribution(configuredSeverities, analytics.severities)
+  const incidentTypes = configuredDistribution(configuredIncidentTypes, analytics.types.map((row) => ({
+    ...row,
+    name: normalizeIncidentCategoryName(row.name),
+  })))
+  const departmentComparison = configuredDistribution(configuredDepartments, analytics.departments)
+  const siteComparison = configuredDistribution(configuredSites, analytics.sites)
 
   const filteredData = (data || []).filter((item) => {
     const metadata = (item.metadata || {}) as Record<string, unknown>
@@ -318,10 +321,8 @@ export async function getDashboardSnapshot(
     siteComparison,
     correctiveActions: [],
     inspections: null,
-    sites: [],
     configuredIncidentTypes,
     configuredDepartments,
     configuredSites,
-    hasOperationalData: incidentRows.length > 0,
   }
 }

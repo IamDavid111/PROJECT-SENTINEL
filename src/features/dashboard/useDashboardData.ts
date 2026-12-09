@@ -13,7 +13,14 @@ export const dashboardQueryKeys = {
 export function useDashboardData(client: SupabaseClient, organizationId: string, filters: DashboardFilters, currentUserId: string) {
   return useQuery({
     queryKey: dashboardQueryKeys.snapshot(organizationId, currentUserId, filters),
-    queryFn: () => getDashboardSnapshot(client, organizationId, filters, currentUserId),
+    queryFn: async () => {
+      try {
+        return await getDashboardSnapshot(client, organizationId, filters, currentUserId)
+      } catch (error) {
+        console.error('Dashboard snapshot failed.', error)
+        throw error
+      }
+    },
     enabled: Boolean(organizationId && currentUserId),
     staleTime: 30_000,
     refetchOnWindowFocus: true,

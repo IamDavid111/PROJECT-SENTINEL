@@ -72,6 +72,7 @@ export function useIncidentOfflineSync(client: SupabaseClient, enabled = true) {
         if (result.submitted.length) {
           await queryClient.invalidateQueries({ queryKey: incidentQueryKeys.all })
           await queryClient.invalidateQueries({ queryKey: ['dashboard', result.submitted[0].organizationId] })
+          await queryClient.invalidateQueries({ queryKey: ['investigation-team-dashboard'] })
           await invalidateSafetyIntelligence(queryClient, result.submitted[0].organizationId)
         }
       } catch {
@@ -110,6 +111,7 @@ export function useIncidents(client: SupabaseClient, filters: IncidentListFilter
       if (detail?.organizationId === organizationId) {
         void queryClient.invalidateQueries({ queryKey: ['incidents', 'list', organizationId] })
         void queryClient.invalidateQueries({ queryKey: ['dashboard', organizationId] })
+        void queryClient.invalidateQueries({ queryKey: ['investigation-team-dashboard'] })
         void invalidateSafetyIntelligence(queryClient, organizationId)
       }
     }
@@ -168,6 +170,7 @@ export function useSubmitIncident(client: SupabaseClient) {
       queryClient.invalidateQueries({ queryKey: incidentQueryKeys.all })
       queryClient.invalidateQueries({ queryKey: ['incidents', 'detail', incident.organizationId, incident.id] })
       queryClient.invalidateQueries({ queryKey: ['dashboard', incident.organizationId] })
+      queryClient.invalidateQueries({ queryKey: ['investigation-team-dashboard'] })
       void invalidateSafetyIntelligence(queryClient, incident.organizationId)
     },
   })
@@ -181,6 +184,7 @@ export function useSubmitNewIncident(client: SupabaseClient) {
     onSuccess: (incident) => {
       queryClient.invalidateQueries({ queryKey: incidentQueryKeys.all })
       queryClient.invalidateQueries({ queryKey: ['dashboard', incident.organizationId] })
+      queryClient.invalidateQueries({ queryKey: ['investigation-team-dashboard'] })
       void invalidateSafetyIntelligence(queryClient, incident.organizationId)
     },
   })

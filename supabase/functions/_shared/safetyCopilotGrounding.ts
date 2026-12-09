@@ -10,8 +10,9 @@ export const copilotMetricKeys = ['risk', 'highRisk', 'nearMiss', 'category', 'r
 export const copilotAnswerSchema = z.object({
   interpretation: z.string().trim().min(1).max(6_000),
   advice: z.string().trim().max(4_000),
-  limitations: z.string().trim().min(1).max(3_000),
-  metricKeys: z.array(z.enum(copilotMetricKeys)).max(5),
+  // Legacy fields remain accepted so older clients/providers and saved fixtures stay compatible.
+  limitations: z.string().trim().max(3_000).optional().default(''),
+  metricKeys: z.array(z.enum(copilotMetricKeys)).max(5).optional().default([]),
   sourceIds: z.array(z.string().min(1).max(100)).max(12),
   knowledgeSourceIds: z.array(z.string().min(1).max(100)).max(6),
 }).strict()
@@ -22,12 +23,11 @@ export const copilotProviderFormat = {
   schema: {
     type: 'object', additionalProperties: false,
     properties: {
-      interpretation: { type: 'string' }, advice: { type: 'string' }, limitations: { type: 'string' },
-      metricKeys: { type: 'array', maxItems: 5, items: { type: 'string', enum: [...copilotMetricKeys] } },
+      interpretation: { type: 'string' }, advice: { type: 'string' },
       sourceIds: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 100 } },
       knowledgeSourceIds: { type: 'array', maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 100 } },
     },
-    required: ['interpretation', 'advice', 'limitations', 'metricKeys', 'sourceIds', 'knowledgeSourceIds'],
+    required: ['interpretation', 'advice', 'sourceIds', 'knowledgeSourceIds'],
   },
 } as const
 
@@ -169,31 +169,21 @@ export function validateCopilotAnswer(
   answer.sourceIds = cited.filter((key) => evidence.has(key))
   answer.knowledgeSourceIds = cited.filter((key) => supplied.has(key))
   if (answer.sourceIds.length > 12 || answer.knowledgeSourceIds.length > 6) throw new Error('Unknown copilot citation.')
-  // The operational snapshot says procedure libraries are unavailable; that is false once approved knowledge was supplied.
-  const base = supplied.size
-    ? grounding.context.limitations.map((line) => line.replace('procedures, regulatory libraries and ', ''))
-    : grounding.context.limitations
-  const serverLimitations = knowledge.note ? [...base, knowledge.note] : base
   // Source IDs are accepted only from the exact evidence sent in this request, never a raw model URL/label.
   const citations: z.infer<typeof aiSuccessSchema>['citations'] = answer.sourceIds.map((key) => {
     const source = evidence.get(key)
     if (!source) throw new Error('Unknown copilot citation.')
     return { sourceType: 'operational_record', sourceId: key, label: source.label }
   })
-  const observations = answer.metricKeys.map((key) =>
-    `${key}: ${JSON.stringify(grounding.context.metrics[key])}`).join('\n')
   const rendered = [
-    ...(observations ? [`Observed authorized data (${grounding.context.asOf}, UTC):\n${observations}`] : []),
     `AI interpretation (advisory):\n${answer.interpretation}`,
     ...(answer.advice ? [`AI recommendations (advisory):\n${answer.advice}`] : []),
-    `Data limitations:\n${answer.limitations}`,
-    `Server evidence scope: ${grounding.context.scope.visibility}; ${grounding.context.methodologyVersion}.\n${serverLimitations.join('\n')}`,
   ].join('\n\n')
   if (rendered.length > 32_000) throw new Error('Grounded answer exceeds the response contract.')
   const presentation = answerPresentationSchema.parse({
-    observations: answer.metricKeys.map((key) => ({ key, value: JSON.stringify(grounding.context.metrics[key]) })),
+    observations: [],
     interpretation: answer.interpretation, advice: answer.advice, limitations: answer.limitations,
-    serverLimitations,
+    serverLimitations: [],
   })
   return { text: rendered, citations, presentation, knowledgeSourceIds: answer.knowledgeSourceIds }
 }

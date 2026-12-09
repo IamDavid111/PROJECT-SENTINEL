@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+
 import { Badge, Button, Select, Skeleton, StatusBadge, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui'
 import type { ActionRecord, ActionType, EligibleIncident, QhsePerson, QhseSite } from './inspectionActionService'
 
@@ -26,12 +28,16 @@ export function ActionRegister({ filteredActions, workspaceLoading, currentTime,
   onReassign: (action: ActionRecord, assigneeId: string) => void
   onViewProof: (action: ActionRecord) => void
 }) {
-  const siteName = (id: string) => sites.find((site) => site.id === id)?.name || 'Site unavailable'
-  const personName = (id: string) => people.find((person) => person.id === id)?.full_name || 'Organization user'
+  const siteNames = useMemo(() => new Map(sites.map((site) => [site.id, site.name])), [sites])
+  const personNames = useMemo(() => new Map(people.map((person) => [person.id, person.full_name])), [people])
+  const incidentLabels = useMemo(() => new Map(linkedIncidents.map((incident) => [
+    incident.id, `${incident.reference_number} — ${incident.title}`,
+  ])), [linkedIncidents])
+  const siteName = (id: string) => siteNames.get(id) || 'Site unavailable'
+  const personName = (id: string) => personNames.get(id) || 'Organization user'
   const incidentLabel = (id: string | null) => {
     if (!id) return '—'
-    const incident = linkedIncidents.find((item) => item.id === id)
-    return incident ? `${incident.reference_number} — ${incident.title}` : 'Incident details unavailable'
+    return incidentLabels.get(id) || 'Incident details unavailable'
   }
 
   return (

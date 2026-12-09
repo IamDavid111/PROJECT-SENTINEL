@@ -26,7 +26,7 @@ function ChartEmpty({ message, detail, className = 'h-[220px]' }: { message: str
 
 export function IncidentTrendChart({ data }: { data: DashboardTrendPoint[] }) {
   return (
-    <ChartCard title="Incident trend" description="Monthly incidents and near misses" className="h-full">
+    <ChartCard title="Incident trend" description="Monthly incidents and near misses" className="dashboard-card-hover h-full">
       {data.length ? (
         <ResponsiveContainer width="100%" height={260}>
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
@@ -48,9 +48,9 @@ export function IncidentTrendChart({ data }: { data: DashboardTrendPoint[] }) {
 
 export function IncidentSeverityChart({ data }: { data: DashboardDistributionPoint[] }) {
   return (
-    <ChartCard title="Severity" description="Effective severity, actual or potential">
+    <ChartCard title="Severity" description="Effective severity, actual or potential" className="dashboard-card-hover h-full">
       {data.length ? (
-        <ResponsiveContainer width="100%" height={200}>
+        <ResponsiveContainer width="100%" height={280}>
           <PieChart>
             <Pie data={data} dataKey="value" nameKey="name" innerRadius={50} outerRadius={76} paddingAngle={2} stroke="var(--color-surface)">
               {data.map((entry, index) => <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />)}
@@ -60,7 +60,7 @@ export function IncidentSeverityChart({ data }: { data: DashboardDistributionPoi
           </PieChart>
         </ResponsiveContainer>
       ) : (
-        <ChartEmpty className="h-[200px]" message="No severity data" detail="Severity distribution will appear when incidents are recorded." />
+        <ChartEmpty className="h-[280px]" message="No severity data" detail="Severity distribution will appear when incidents are recorded." />
       )}
     </ChartCard>
   )
@@ -68,9 +68,9 @@ export function IncidentSeverityChart({ data }: { data: DashboardDistributionPoi
 
 export function IncidentTypeChart({ data, configuredTypes }: { data: DashboardDistributionPoint[]; configuredTypes: string[] }) {
   const detail = configuredTypes.length ? `Configured categories: ${configuredTypes.join(', ')}` : 'Configure incident categories in Company Settings.'
-  const chartHeight = Math.max(260, Math.min(340, data.length * 34))
+  const chartHeight = 280
   return (
-    <ChartCard title="Incident categories" description="Recorded category mix">
+    <ChartCard title="Incident categories" description="Recorded category mix" className="dashboard-card-hover h-full">
       {data.length ? (
         <ResponsiveContainer width="100%" height={chartHeight}>
           <BarChart data={data} layout="vertical" barCategoryGap={14} margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
@@ -102,6 +102,7 @@ export function DashboardComparisons({ department, site, configuredDepartments, 
     <ChartCard
       title="Comparisons"
       description={view === 'department' ? 'Incidents by department' : 'Incidents by site'}
+      className="dashboard-card-hover h-full"
     >
       <div className="flex flex-col gap-4">
         <SegmentedControl

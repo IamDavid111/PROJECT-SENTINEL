@@ -27,7 +27,7 @@ const corsHeaders = {
 
 // One server-selected definition supplies both instructions and the audit version.
 const foundationPrompt = getAiPrompt('ai_service', 'ai-foundation-v1')
-const copilotPrompt = getAiPrompt('safety_copilot', 'safety-copilot-grounded-v2')
+const copilotPrompt = getAiPrompt('safety_copilot', 'safety-copilot-grounded-v3')
 const knowledgePrompt = getAiPrompt('qhse_knowledge', 'qhse-knowledge-grounded-v1')
 
 function copilotValidationFailure(error: unknown) {

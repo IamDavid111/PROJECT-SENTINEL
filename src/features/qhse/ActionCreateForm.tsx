@@ -1,9 +1,9 @@
 import type { FormEvent } from 'react'
 
-import { Button, Card, Field, FormActions, FormFull, FormGrid, FormSection, Input, Select, Textarea } from '../../components/ui'
+import { Button, Card, Field, FormActions, FormFull, FormGrid, FormSection, Input, Pagination, Select, Textarea } from '../../components/ui'
 import type { ActionType, EligibleIncident, QhsePerson, QhseSite } from './inspectionActionService'
 
-export function ActionCreateForm({ type, onTypeChange, siteId, onSiteChange, assigneeId, onAssigneeChange, dueAt, onDueAtChange, incidentId, onIncidentChange, description, onDescriptionChange, sites, people, eligibleIncidents, busy, loading, onSubmit }: {
+export function ActionCreateForm({ type, onTypeChange, siteId, onSiteChange, assigneeId, onAssigneeChange, dueAt, onDueAtChange, incidentId, onIncidentChange, description, onDescriptionChange, sites, people, eligibleIncidents, prefillIncident, incidentPage, totalEligibleIncidents, onIncidentPageChange, busy, loading, onSubmit }: {
   type: ActionType
   onTypeChange: (type: ActionType) => void
   siteId: string
@@ -19,6 +19,10 @@ export function ActionCreateForm({ type, onTypeChange, siteId, onSiteChange, ass
   sites: QhseSite[]
   people: QhsePerson[]
   eligibleIncidents: EligibleIncident[]
+  prefillIncident?: Pick<EligibleIncident, 'id' | 'reference_number' | 'title'> | null
+  incidentPage: number
+  totalEligibleIncidents: number
+  onIncidentPageChange: (page: number) => void
   busy: boolean
   loading: boolean
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
@@ -54,8 +58,19 @@ export function ActionCreateForm({ type, onTypeChange, siteId, onSiteChange, ass
               <Field label="Incident" htmlFor="action-incident">
                 <Select id="action-incident" value={incidentId} onChange={(event) => onIncidentChange(event.target.value)}>
                   <option value="">No linked incident</option>
+                  {prefillIncident && !eligibleIncidents.some((incident) => incident.id === prefillIncident.id) && (
+                    <option value={prefillIncident.id}>{prefillIncident.reference_number} — {prefillIncident.title}</option>
+                  )}
                   {eligibleIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.reference_number} — {incident.title}</option>)}
                 </Select>
+                <Pagination
+                  page={incidentPage}
+                  totalPages={Math.max(1, Math.ceil(totalEligibleIncidents / 20))}
+                  total={totalEligibleIncidents}
+                  itemLabel="incidents"
+                  onPageChange={onIncidentPageChange}
+                  className="mt-2 text-xs"
+                />
               </Field>
             </FormFull>
             <FormFull>

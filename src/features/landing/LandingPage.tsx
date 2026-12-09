@@ -326,6 +326,7 @@ export function LandingPage({ isDarkMode, onToggleTheme }: { isDarkMode: boolean
             <a href="#sign-in" className="text-sm text-slate-400 hover:text-white">Dashboard</a>
             <a href="#sign-in" className="text-sm text-slate-400 hover:text-white">Incidents</a>
             <a href="#sign-in" className="text-sm text-slate-400 hover:text-white">Audits</a>
+            <a href="#lessons-learned" className="text-sm text-slate-400 hover:text-white">Lessons Learned</a>
           </div>
           <div className="grid content-start gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Company</h3>

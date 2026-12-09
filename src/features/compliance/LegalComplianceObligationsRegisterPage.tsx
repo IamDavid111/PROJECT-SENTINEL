@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { Alert, Badge, Button, Card, Dialog, PageHeader, Skeleton } from '../../components/ui'
@@ -12,8 +12,9 @@ import {
 } from './legalComplianceService'
 import { Icon } from '../../components/ui/icon'
 import type { AppRoute } from '../../app/routes'
+import type { DocumentViewerFile } from '../../components/ui/document-viewer-dialog'
 
-type DocumentPreview = { url: string; filename: string; mimeType: string | null }
+const DocumentViewerDialog = lazy(() => import('../../components/ui/document-viewer-dialog'))
 
 function expiryLabel(expiryDate: string | null, daysRemaining: number | null) {
   if (!expiryDate) return 'No expiry'
@@ -43,7 +44,7 @@ export function LegalComplianceObligationsRegisterPage({ client, organizationId,
   const [people, setPeople] = useState<Record<string, string>>({})
   const [sites, setSites] = useState<Record<string, string>>({})
   const [selectedRecord, setSelectedRecord] = useState<LegalComplianceObligation | null>(null)
-  const [preview, setPreview] = useState<DocumentPreview | null>(null)
+  const [preview, setPreview] = useState<DocumentViewerFile | null>(null)
   const [busyVersionId, setBusyVersionId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -60,6 +61,10 @@ export function LegalComplianceObligationsRegisterPage({ client, organizationId,
         const obligations = await listLegalComplianceObligations(client, organizationId)
         if (!active) return
         setRecords(obligations)
+        const requestedComplianceId = new URLSearchParams(window.location.hash.split('?')[1] || '').get('complianceId')
+        if (requestedComplianceId) {
+          setSelectedRecord(obligations.find((obligation) => obligation.id === requestedComplianceId) || null)
+        }
         const responsibleIds = [...new Set(obligations.flatMap((item) => item.versions.map((version) => version.responsible_person_id)))]
         const siteIds = [...new Set(obligations.flatMap((item) => item.site_id ? [item.site_id] : []))]
         const [profileResult, siteResult] = await Promise.all([
@@ -71,7 +76,8 @@ export function LegalComplianceObligationsRegisterPage({ client, organizationId,
         setPeople(Object.fromEntries((profileResult.data || []).map((person) => [person.id, person.full_name || 'Organization member'])))
         setSites(Object.fromEntries((siteResult.data || []).map((site) => [site.id, site.name])))
       } catch (caught) {
-        if (active) setError(caught instanceof Error ? caught.message : 'Unable to load the Legal and Compliance Register.')
+        console.warn('Legal and Compliance Register load failed.', caught)
+        if (active) setError('Unable to load the Compliance Register. Please refresh and try again.')
       } finally {
         if (active) setLoading(false)
       }
@@ -226,26 +232,15 @@ export function LegalComplianceObligationsRegisterPage({ client, organizationId,
         })()}
       </Dialog>
 
-      <Dialog
-        open={Boolean(preview)}
-        onClose={() => setPreview(null)}
-        title={preview?.filename || 'Supporting document'}
-        description="Organization compliance document"
-        className="max-w-5xl"
-      >
-        {preview && (
-          <div className="grid gap-3">
-            {preview.mimeType === 'application/pdf' || preview.mimeType === 'text/plain' ? (
-              <iframe title={preview.filename} src={preview.url} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
-            ) : (
-              <p className="text-sm text-muted">Preview is not available for this file type. Download the document to view it.</p>
-            )}
-            <a href={preview.url} download={preview.filename} className="w-fit text-sm font-semibold text-brand-dark underline underline-offset-4">
-              Download document
-            </a>
-          </div>
-        )}
-      </Dialog>
+      {preview && (
+        <Suspense fallback={null}>
+          <DocumentViewerDialog
+            file={preview}
+            onClose={() => setPreview(null)}
+            description="Organization compliance document"
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

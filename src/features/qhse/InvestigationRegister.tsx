@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { Alert, Badge, Button, Card, DataTable, EmptyState, Skeleton } from '../../components/ui'
+import { Alert, Badge, Button, Card, DataTable, EmptyState, Pagination, Skeleton } from '../../components/ui'
 import type { DataTableColumn } from '../../components/ui'
 import { InvestigationDialog } from './InvestigationDialog'
 
@@ -57,17 +57,20 @@ function formatDueAt(value: string | null) {
       })
 }
 
-export function InvestigationRegister({ client, organizationId }: {
+export function InvestigationRegister({ client, organizationId, canCreateAction = false }: {
   client: SupabaseClient
   organizationId: string
+  canCreateAction?: boolean
 }) {
   const [selectedInvestigationId, setSelectedInvestigationId] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
   const investigations = useQuery({
-    queryKey: ['investigation-register', organizationId],
+    queryKey: ['investigation-register', organizationId, page],
     queryFn: async () => {
-      const { data, error } = await client.rpc('list_investigations')
+      const { data, error, count } = await client.rpc('list_investigations', undefined, { count: 'exact' })
+        .range((page - 1) * 20, page * 20 - 1)
       if (error) throw new Error(error.message)
-      return z.array(investigationRowSchema).parse(data)
+      return { rows: z.array(investigationRowSchema).parse(data), total: count || 0 }
     },
   })
   const notifications = useQuery({
@@ -215,16 +218,27 @@ export function InvestigationRegister({ client, organizationId }: {
           ) : incidentNotifications.isPending ? (
             <Skeleton className="h-16" />
           ) : null}
-          {investigations.data.length ? (
+          {investigations.data.rows.length ? (
             <>
-              {investigations.data.some((row) => row.no_team_assigned) && (
+              {investigations.data.rows.some((row) => row.no_team_assigned) && (
                 <Alert tone="warning">Some submitted incidents have no configured investigation team. Assign teams in Settings.</Alert>
               )}
               <DataTable
                 columns={columns}
-                rows={investigations.data}
+                rows={investigations.data.rows}
                 rowKey={(row) => row.investigation_id}
                 empty={<EmptyState icon="inspections" title="No investigations" description="There are no investigations assigned to your team." />}
+                pagination={(
+                  <div className="border-t border-line px-4 py-3">
+                    <Pagination
+                      page={page}
+                      totalPages={Math.max(1, Math.ceil(investigations.data.total / 20))}
+                      total={investigations.data.total}
+                      itemLabel="investigations"
+                      onPageChange={setPage}
+                    />
+                  </div>
+                )}
               />
             </>
           ) : (
@@ -241,6 +255,7 @@ export function InvestigationRegister({ client, organizationId }: {
           client={client}
           investigationId={selectedInvestigationId}
           onClose={() => setSelectedInvestigationId(null)}
+          canCreateAction={canCreateAction}
         />
       )}
     </Card>

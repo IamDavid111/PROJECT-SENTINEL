@@ -32,9 +32,9 @@ export function SafetyIntelligencePage({ client, scope, canViewKnowledge = false
   view?: 'assistant' | 'executive-analytics'
 }) {
   // Changing the window selects a separate authorized snapshot/cache entry, not locally filtered demo values.
-  const [days, setDays] = useState<30 | 90 | 'all'>(90)
+  const [days, setDays] = useState<30 | 90 | 'all'>('all')
   const [trendPeriod, setTrendPeriod] = useState<30 | 90 | 'all' | 'reporting'>('reporting')
-  const [dateBasis, setDateBasis] = useState<'occurred' | 'reported'>('reported')
+  const [dateBasis, setDateBasis] = useState<'occurred' | 'reported'>('occurred')
   const [department, setDepartment] = useState('all')
   const [shift, setShift] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -49,13 +49,13 @@ export function SafetyIntelligencePage({ client, scope, canViewKnowledge = false
     setDays(period)
   }
   const resetAnalyticsFilters = () => {
-    setDateBasis('reported')
+    setDateBasis('occurred')
     setDepartment('all')
     setShift('all')
     setStatusFilter('all')
     setSeverityFilter('all')
     setReportTypeFilter('all')
-    setDays(90)
+    setDays('all')
     setTrendPeriod('reporting')
   }
   const filters: SafetyFilters = {
