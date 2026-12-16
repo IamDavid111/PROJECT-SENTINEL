@@ -35,6 +35,7 @@ export interface DataTableProps<T> {
   pagination?: ReactNode
   className?: string
   rowClassName?: (row: T) => string | undefined
+  onRowClick?: (row: T) => void
 }
 
 const ALIGN_CLASS: Record<NonNullable<DataTableColumn<unknown>['align']>, string> = {
@@ -57,6 +58,7 @@ export function DataTable<T>({
   pagination,
   className,
   rowClassName,
+  onRowClick,
 }: DataTableProps<T>) {
   const toggleSort = (columnId: string) => {
     if (!onSortChange) return
@@ -121,7 +123,11 @@ export function DataTable<T>({
 
             {!loading &&
               rows.map((row) => (
-                <TableRow key={rowKey(row)} className={rowClassName?.(row)}>
+                <TableRow
+                  key={rowKey(row)}
+                  className={cn(rowClassName?.(row), onRowClick && 'cursor-pointer')}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                >
                   {columns.map((column) => (
                     <TableCell key={column.id} className={cn(ALIGN_CLASS[column.align ?? 'left'], column.className)}>
                       {column.cell(row)}

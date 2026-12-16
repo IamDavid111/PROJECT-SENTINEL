@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useQuery } from '@tanstack/react-query'
 
-import { Alert, Button, Card, DataTable, PageHeader, SearchField, buttonVariants } from '../../components/ui'
+import { Alert, Button, Card, DataTable, PageHeader, SearchField } from '../../components/ui'
 import type { DataTableColumn } from '../../components/ui'
 import { errorText, formatDate, formatDateTime } from './adminTypes'
 import type { CompanySummary } from './adminTypes'
@@ -31,6 +31,7 @@ export function CompaniesPage({ client }: { client: SupabaseClient }) {
     {
       id: 'company',
       header: 'Company',
+      headerClassName: 'whitespace-nowrap',
       cell: (row) => (
         <div className="grid min-w-[190px] gap-0.5">
           <a href={`#admin/companies/${row.id}`} className="text-sm font-semibold text-brand-dark underline underline-offset-4">
@@ -42,23 +43,13 @@ export function CompaniesPage({ client }: { client: SupabaseClient }) {
         </div>
       ),
     },
-    { id: 'users', header: 'Users', align: 'right', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.users}</span> },
-    { id: 'sites', header: 'Sites', align: 'right', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.sites}</span> },
-    { id: 'incidents', header: 'Incidents', align: 'right', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.incidents}</span> },
-    { id: 'actions', header: 'Open actions', align: 'right', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.open_actions}</span> },
-    { id: 'inspections', header: 'Inspections', align: 'right', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.inspections}</span> },
-    { id: 'created', header: 'Created', cell: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{formatDate(row.created_at)}</span> },
-    { id: 'activity', header: 'Last activity', cell: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{formatDateTime(row.last_activity)}</span> },
-    {
-      id: 'open',
-      header: '',
-      align: 'right',
-      cell: (row) => (
-        <a href={`#admin/companies/${row.id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-          Open
-        </a>
-      ),
-    },
+    { id: 'users', header: 'Users', align: 'right', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.users}</span> },
+    { id: 'sites', header: 'Sites', align: 'right', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.sites}</span> },
+    { id: 'incidents', header: 'Incidents', align: 'right', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.incidents}</span> },
+    { id: 'actions', header: 'Open actions', align: 'right', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.open_actions}</span> },
+    { id: 'inspections', header: 'Inspections', align: 'right', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="font-mono text-sm tabular-nums">{row.inspections}</span> },
+    { id: 'created', header: 'Created', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{formatDate(row.created_at)}</span> },
+    { id: 'activity', header: 'Last activity', headerClassName: 'whitespace-nowrap', cell: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{formatDateTime(row.last_activity)}</span> },
   ]
 
   return (
@@ -87,6 +78,7 @@ export function CompaniesPage({ client }: { client: SupabaseClient }) {
           columns={columns}
           rows={rows}
           rowKey={(row) => row.id}
+          onRowClick={(row) => { window.location.hash = `#admin/companies/${row.id}` }}
           loading={companies.isPending}
           loadingRows={5}
           empty={

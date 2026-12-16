@@ -142,7 +142,7 @@ export function PlatformAdminApp() {
 
   return (
     <div className="min-h-screen bg-surface-soft text-foreground">
-      <header className="border-b border-line bg-surface">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface">
         <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <BrandMark size="sm" className="rounded-lg" />
