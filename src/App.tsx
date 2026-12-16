@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 
 import { getAuthRoute, getCleanHash, getHashRoute, pinAuthRouteToHash, type AuthRoute } from './app/routing'
+import { isAdminHash } from './app/adminRouting'
 import { supabase } from './lib/supabase'
 import { BootLoadingScreen } from './features/workspace/BootLoadingScreen'
 
@@ -17,6 +18,8 @@ const SignInPage = lazy(() => import('./features/auth/SignInPage').then((module)
 const LandingPage = lazy(() => import('./features/landing/LandingPage').then((module) => ({ default: module.LandingPage })))
 const UiBuilderPage = lazy(() => import('./features/ui-builder/UiBuilderPage').then((module) => ({ default: module.UiBuilderPage })))
 const ProtectedApp = lazy(() => import('./features/workspace/ProtectedApp').then((module) => ({ default: module.ProtectedApp })))
+const AdminSignInPage = lazy(() => import('./features/platform-admin/AdminSignInPage').then((module) => ({ default: module.AdminSignInPage })))
+const PlatformAdminApp = lazy(() => import('./features/platform-admin/PlatformAdminApp').then((module) => ({ default: module.PlatformAdminApp })))
 
 export default function App() {
   const [authRoute, setAuthRoute] = useState<AuthRoute | null>(() => getAuthRoute())
@@ -25,9 +28,11 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('sentinel-theme') === 'dark')
+  const [, setHashVersion] = useState(0)
 
   useEffect(() => {
     const handleHashChange = () => {
+      setHashVersion((value) => value + 1)
       const nextRoute = getAuthRoute()
       if (nextRoute) {
         lastAuthRouteRef.current = nextRoute
@@ -102,6 +107,10 @@ export default function App() {
     content = <InviteSignupPage />
   } else if (authRoute === 'demo') {
     content = <DemoRequestPage />
+  } else if (isAdminHash(window.location.hash)) {
+    if (sessionLoading) content = <BootLoadingScreen label="Checking your session…" isDarkMode={isDarkMode} />
+    else if (!session) content = <AdminSignInPage />
+    else content = <PlatformAdminApp />
   } else {
     const requestedRoute = getHashRoute()
     const isUiBuilderPath = window.location.pathname.replace(/\/+$/, '').endsWith('/ui-builder')

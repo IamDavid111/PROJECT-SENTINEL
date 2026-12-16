@@ -460,3 +460,55 @@ export async function sendLessonNotificationEmail(details: LessonNotificationEma
   })
   if (!response.ok) throw new Error(`Lessons Learned email could not be sent (HTTP ${response.status})`)
 }
+
+export type PlatformAccessTokenEmailDetails = {
+  recipientEmail: string
+  companyName: string
+  token: string
+  expiresInMinutes: number
+}
+
+export async function sendPlatformAccessTokenEmail(details: PlatformAccessTokenEmailDetails) {
+  const serviceId = Deno.env.get('EMAILJS_SERVICE_ID')
+  const templateId = Deno.env.get('EMAILJS_TEMPLATE_ID')
+  const publicKey = Deno.env.get('EMAILJS_PUBLIC_KEY')
+  const privateKey = Deno.env.get('EMAILJS_PRIVATE_KEY')
+  if (!serviceId || !templateId || !publicKey || !privateKey) {
+    throw new Error('Platform access email delivery is not configured')
+  }
+  const companyName = escapeHtml(details.companyName)
+  const token = escapeHtml(details.token)
+  const message = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0;background:#eef2f6;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
+    <tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
+      <tr><td style="background:#16212e;padding:24px 32px;color:#fff;font-size:18px;font-weight:700;">SentinelQHSE</td></tr>
+      <tr><td style="padding:32px;"><h1 style="margin:0 0 12px;font-size:20px;color:#16212e;">Platform access token for ${companyName}</h1>
+        <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3d4d5e;">A SentinelQHSE platform administrator has requested temporary access to ${companyName}&rsquo;s anonymous reports. Only share this token with them if the company approves that access.</p>
+        <div style="margin:0 0 20px;padding:18px 20px;border-radius:10px;background:#f6f8fa;text-align:center;">
+          <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#5b6b7c;margin-bottom:8px;">One-time access token</div>
+          <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:0.08em;color:#16212e;">${token}</div>
+        </div>
+        <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#3d4d5e;">The token can be used once, expires in ${details.expiresInMinutes} minutes if unused, and unlocks the company&rsquo;s anonymous reports for 2 hours after redemption.</p>
+        <p style="margin:0;font-size:13px;color:#5b6b7c;">If you did not expect this request, do not share the token. It will expire on its own.</p>
+      </td></tr>
+      <tr><td style="background:#f6f8fa;padding:18px 32px;"><p style="margin:0;font-size:12px;color:#8fa3b8;">Sent to every active Super Administrator of ${companyName}.</p></td></tr>
+    </table></td></tr>
+  </table>`
+  const response = await fetch(EMAILJS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      service_id: serviceId,
+      template_id: templateId,
+      user_id: publicKey,
+      accessToken: privateKey,
+      template_params: {
+        to_email: details.recipientEmail,
+        to_name: details.recipientEmail,
+        from_name: 'SentinelQHSE',
+        subject: `Platform access token for ${details.companyName}`,
+        message,
+      },
+    }),
+  })
+  if (!response.ok) throw new Error(`Platform access email could not be sent (HTTP ${response.status})`)
+}

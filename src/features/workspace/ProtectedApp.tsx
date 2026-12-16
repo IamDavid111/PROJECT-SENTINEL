@@ -288,6 +288,13 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       }
       if (!active) return
       if (!profile) {
+        const { data: platformProfile } = await supabase.rpc('platform_admin_me')
+        if (!active) return
+        if (platformProfile) {
+          // A platform administrator has no company profile; send them to their own console.
+          window.location.hash = '#admin'
+          return
+        }
         setNeedsSetup(true)
         setLoading(false)
         return
@@ -918,8 +925,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
                 onClick={() => setAccountExpanded((open) => !open)}
                 aria-expanded={accountExpanded}
               >
-                <span className="workspace-nav-icon" aria-hidden="true"><Icon name="profile" size={16} /></span>
-                <span className="workspace-account-label">Account</span>
+              <span className="workspace-account-label">Account</span>
                 <span className={`workspace-account-chevron${accountExpanded ? ' open' : ''}`} aria-hidden="true"><Icon name="chevronRight" size={14} /></span>
               </button>
               <div className={`workspace-account-items${accountExpanded ? ' expanded' : ''}`}>
