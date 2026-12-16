@@ -40,6 +40,7 @@ export function CompanyDetailPage({ client, organizationId }: { client: Supabase
   const [unlocking, setUnlocking] = useState(false)
   const [requestMessage, setRequestMessage] = useState('')
   const [requestError, setRequestError] = useState('')
+  const [requestTestToken, setRequestTestToken] = useState('')
   const [unlockError, setUnlockError] = useState('')
   const [now, setNow] = useState(() => Date.now())
 
@@ -88,11 +89,13 @@ export function CompanyDetailPage({ client, organizationId }: { client: Supabase
     setRequesting(true)
     setRequestError('')
     setRequestMessage('')
+    setRequestTestToken('')
     try {
       const { data, error } = await client.functions.invoke('platform-access-request', { body: { organizationId } })
       if (error) throw new Error(await functionErrorText(error, 'Unable to request company access.'))
-      const result = data as { sentTo?: number } | null
+      const result = data as { sentTo?: number; testToken?: string } | null
       setRequestMessage(`Access token emailed to ${result?.sentTo || 1} company administrator(s). Ask them to share it with you, then enter it below.`)
+      if (typeof result?.testToken === 'string') setRequestTestToken(result.testToken)
       void access.refetch()
     } catch (caught) {
       setRequestError(errorText(caught, 'Unable to request company access.'))
@@ -249,6 +252,19 @@ export function CompanyDetailPage({ client, organizationId }: { client: Supabase
                   <Alert tone="info">A token was emailed to the company administrators recently. Waiting for them to share it? Enter it below.</Alert>
                 )}
                 {requestMessage && <Alert tone="success">{requestMessage}</Alert>}
+                {requestTestToken && (
+                  <Alert tone="warning">
+                    <span className="grid gap-2">
+                      <span><strong>Test mode:</strong> token also shown here for testing. It is never sent back to the console when test mode is off.</span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <code className="rounded border border-line bg-surface px-2 py-1 font-mono text-sm tracking-[0.08em] text-foreground">{requestTestToken}</code>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setToken(requestTestToken)}>
+                          Fill token field
+                        </Button>
+                      </span>
+                    </span>
+                  </Alert>
+                )}
                 {requestError && <Alert tone="danger">{requestError}</Alert>}
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="button" size="sm" loading={requesting} onClick={() => void requestAccess()}>

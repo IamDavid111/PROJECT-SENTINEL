@@ -167,11 +167,18 @@ Deno.serve(async (request: Request) => {
       metadata: { request_id: insertedRequest.id, emailed_admins: sent, recipient_count: recipients.length },
     })
 
+    // Temporary testing aid: when PLATFORM_ACCESS_TEST_MODE=true the requester (already
+    // verified as a platform admin) also receives the token in the response so the
+    // request-to-unlock flow can be exercised without access to the company inbox.
+    // Never enable this outside testing; removing the secret restores the default.
+    const testMode = Deno.env.get('PLATFORM_ACCESS_TEST_MODE') === 'true'
+
     return jsonResponse({
       ok: true,
       requestId: insertedRequest.id,
       sentTo: sent,
       expiresInMinutes,
+      ...(testMode ? { testToken: token } : {}),
     })
   } catch (error) {
     console.error('Platform access request failed', error instanceof Error ? error.message : error)
