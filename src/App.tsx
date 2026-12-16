@@ -19,6 +19,7 @@ const LandingPage = lazy(() => import('./features/landing/LandingPage').then((mo
 const UiBuilderPage = lazy(() => import('./features/ui-builder/UiBuilderPage').then((module) => ({ default: module.UiBuilderPage })))
 const ProtectedApp = lazy(() => import('./features/workspace/ProtectedApp').then((module) => ({ default: module.ProtectedApp })))
 const AdminSignInPage = lazy(() => import('./features/platform-admin/AdminSignInPage').then((module) => ({ default: module.AdminSignInPage })))
+const PlatformAdminInvitePage = lazy(() => import('./features/platform-admin/PlatformAdminInvitePage').then((module) => ({ default: module.PlatformAdminInvitePage })))
 const PlatformAdminApp = lazy(() => import('./features/platform-admin/PlatformAdminApp').then((module) => ({ default: module.PlatformAdminApp })))
 
 export default function App() {
@@ -105,6 +106,8 @@ export default function App() {
     content = <PasswordPage />
   } else if (authRoute === 'invite-signup') {
     content = <InviteSignupPage />
+  } else if (authRoute === 'admin-invite') {
+    content = <PlatformAdminInvitePage />
   } else if (authRoute === 'demo') {
     content = <DemoRequestPage />
   } else if (isAdminHash(window.location.hash)) {

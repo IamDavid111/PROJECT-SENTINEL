@@ -512,3 +512,56 @@ export async function sendPlatformAccessTokenEmail(details: PlatformAccessTokenE
   })
   if (!response.ok) throw new Error(`Platform access email could not be sent (HTTP ${response.status})`)
 }
+
+export type PlatformAdminInviteEmailDetails = {
+  recipientEmail: string
+  inviteUrl: string
+  expiresInHours: number
+  fullName?: string | null
+}
+
+export async function sendPlatformAdminInviteEmail(details: PlatformAdminInviteEmailDetails) {
+  const serviceId = Deno.env.get('EMAILJS_SERVICE_ID')
+  const templateId = Deno.env.get('EMAILJS_TEMPLATE_ID')
+  const publicKey = Deno.env.get('EMAILJS_PUBLIC_KEY')
+  const privateKey = Deno.env.get('EMAILJS_PRIVATE_KEY')
+  if (!serviceId || !templateId || !publicKey || !privateKey) {
+    throw new Error('Platform administrator invite email delivery is not configured')
+  }
+  const inviteUrl = escapeHtml(details.inviteUrl)
+  const greeting = details.fullName?.trim() ? `Hello ${escapeHtml(details.fullName.trim())},` : 'Hello,'
+  const message = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0;background:#eef2f6;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
+    <tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
+      <tr><td style="background:#16212e;padding:24px 32px;color:#ffffff;font-size:18px;font-weight:700;">SentinelQHSE</td></tr>
+      <tr><td style="padding:32px;">
+        <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#16212e;">You have been invited as a platform administrator</h1>
+        <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3d4d5e;">${greeting} You have been invited to join the SentinelQHSE platform console. Set a password to activate your platform-only account.</p>
+        <p style="margin:0 0 22px;"><a href="${inviteUrl}" style="display:inline-block;background:#1f7a4d;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:13px 28px;border-radius:8px;">Set up platform admin account</a></p>
+        <p style="margin:0 0 12px;font-size:13px;color:#5b6b7c;">This invitation link expires in ${details.expiresInHours} hours. Platform administrator accounts never belong to a company.</p>
+        <p style="margin:0;font-size:12px;color:#8fa3b8;line-height:1.5;word-break:break-all;">If the button does not work, copy this link into your browser:<br />${inviteUrl}</p>
+      </td></tr>
+      <tr><td style="background:#f6f8fa;padding:18px 32px;"><p style="margin:0;font-size:12px;color:#8fa3b8;">You are receiving this because a SentinelQHSE platform administrator invited this address.</p></td></tr>
+    </table></td></tr>
+  </table>`
+  const response = await fetch(EMAILJS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      service_id: serviceId,
+      template_id: templateId,
+      user_id: publicKey,
+      accessToken: privateKey,
+      template_params: {
+        to_email: details.recipientEmail,
+        to_name: details.fullName?.trim() || details.recipientEmail,
+        from_name: 'SentinelQHSE',
+        subject: 'You have been invited to the SentinelQHSE platform console',
+        message,
+      },
+    }),
+  })
+  if (!response.ok) {
+    const failure = await response.text().catch(() => '')
+    throw new Error(`Platform administrator invite email could not be sent (HTTP ${response.status})${failure ? `: ${failure}` : ''}`)
+  }
+}

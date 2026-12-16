@@ -13,6 +13,18 @@ export type PlatformAdminRow = {
   must_change_password: boolean
 }
 
+export type PlatformAdminDirectoryRow = {
+  kind: 'admin' | 'invitation'
+  user_id: string | null
+  email: string
+  full_name: string | null
+  status: 'active' | 'pending' | 'expired'
+  created_at: string
+  last_sent_at: string | null
+  expires_at: string | null
+  invited_by: string | null
+}
+
 export type CompanySummary = {
   id: string
   name: string
