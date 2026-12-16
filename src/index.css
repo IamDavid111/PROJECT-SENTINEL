@@ -335,7 +335,7 @@ svg {
   position: relative;
   min-height: 815px;
   overflow: hidden;
-  background: url('./assets/hero-facility.jpg') center/cover no-repeat;
+  background: url('./assets/hero-facility.webp') center/cover no-repeat;
   color: white;
 }
 

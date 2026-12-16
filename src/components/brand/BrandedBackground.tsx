@@ -1,5 +1,5 @@
-import heroFacility from '../../assets/hero-facility.jpg'
-import authIllustration from '../../assets/auth-illustration.jpg'
+import heroFacility from '../../assets/hero-facility.webp'
+import authIllustration from '../../assets/auth-illustration.webp'
 
 type BackgroundVariant = 'landing' | 'auth-desktop' | 'auth-mobile'
 

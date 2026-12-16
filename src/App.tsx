@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 
 import { getAuthRoute, getCleanHash, getHashRoute, pinAuthRouteToHash, type AuthRoute } from './app/routing'
 import { supabase } from './lib/supabase'
-import { DemoRequestPage } from './features/auth/DemoRequestPage'
-import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage'
-import { InviteSignupPage } from './features/auth/InviteSignupPage'
-import { PasswordPage } from './features/auth/PasswordPage'
-import { RegisterPage } from './features/auth/RegisterPage'
-import { SignInPage } from './features/auth/SignInPage'
-import { LandingPage } from './features/landing/LandingPage'
-import { UiBuilderPage } from './features/ui-builder/UiBuilderPage'
-import { ProtectedApp } from './features/workspace/ProtectedApp'
 import { BootLoadingScreen } from './features/workspace/BootLoadingScreen'
+
+// Route-level code splitting: only the active screen (and the shell) is downloaded.
+// The boot screen stays eager so the fallback paints immediately.
+const DemoRequestPage = lazy(() => import('./features/auth/DemoRequestPage').then((module) => ({ default: module.DemoRequestPage })))
+const ForgotPasswordPage = lazy(() => import('./features/auth/ForgotPasswordPage').then((module) => ({ default: module.ForgotPasswordPage })))
+const InviteSignupPage = lazy(() => import('./features/auth/InviteSignupPage').then((module) => ({ default: module.InviteSignupPage })))
+const PasswordPage = lazy(() => import('./features/auth/PasswordPage').then((module) => ({ default: module.PasswordPage })))
+const RegisterPage = lazy(() => import('./features/auth/RegisterPage').then((module) => ({ default: module.RegisterPage })))
+const SignInPage = lazy(() => import('./features/auth/SignInPage').then((module) => ({ default: module.SignInPage })))
+const LandingPage = lazy(() => import('./features/landing/LandingPage').then((module) => ({ default: module.LandingPage })))
+const UiBuilderPage = lazy(() => import('./features/ui-builder/UiBuilderPage').then((module) => ({ default: module.UiBuilderPage })))
+const ProtectedApp = lazy(() => import('./features/workspace/ProtectedApp').then((module) => ({ default: module.ProtectedApp })))
 
 export default function App() {
   const [authRoute, setAuthRoute] = useState<AuthRoute | null>(() => getAuthRoute())
@@ -83,31 +87,46 @@ export default function App() {
     })
   }
 
-  if (authRoute === 'sign-in') return <SignInPage userOnly={new URLSearchParams(getCleanHash().split('?')[1] || '').get('mode') === 'user'} />
-  if (authRoute === 'register') return <RegisterPage />
-  if (authRoute === 'forgot-password') return <ForgotPasswordPage />
-  if (authRoute === 'reset-password') return <PasswordPage reset />
-  if (authRoute === 'change-password') return <PasswordPage />
-  if (authRoute === 'invite-signup') return <InviteSignupPage />
-  if (authRoute === 'demo') return <DemoRequestPage />
+  let content: ReactNode
+  if (authRoute === 'sign-in') {
+    content = <SignInPage userOnly={new URLSearchParams(getCleanHash().split('?')[1] || '').get('mode') === 'user'} />
+  } else if (authRoute === 'register') {
+    content = <RegisterPage />
+  } else if (authRoute === 'forgot-password') {
+    content = <ForgotPasswordPage />
+  } else if (authRoute === 'reset-password') {
+    content = <PasswordPage reset />
+  } else if (authRoute === 'change-password') {
+    content = <PasswordPage />
+  } else if (authRoute === 'invite-signup') {
+    content = <InviteSignupPage />
+  } else if (authRoute === 'demo') {
+    content = <DemoRequestPage />
+  } else {
+    const requestedRoute = getHashRoute()
+    const isUiBuilderPath = window.location.pathname.replace(/\/+$/, '').endsWith('/ui-builder')
+    if (requestedRoute === 'ui-builder' || isUiBuilderPath) {
+      content = <UiBuilderPage isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+    } else if (requestedRoute === 'mfa') {
+      window.location.hash = '#dashboard'
+      content = <BootLoadingScreen label="Opening your workspace…" isDarkMode={isDarkMode} />
+    } else {
+      // These routes show organization-specific pages, so require a signed-in session first.
+      // Public pages and account routes are handled elsewhere; ProtectedApp then loads organization access.
+      const protectedRoute = requestedRoute === 'dashboard' || requestedRoute === 'report-incident' || requestedRoute === 'incident-detail' || requestedRoute === 'my-reports' || requestedRoute === 'assigned-actions' || requestedRoute === 'investigation-dashboard' || requestedRoute === 'my-account' || requestedRoute === 'my-workspace' || requestedRoute === 'ai-assistant' || requestedRoute === 'knowledge' || requestedRoute === 'executive-analytics' || requestedRoute === 'marketplace' || requestedRoute === 'incidents' || requestedRoute === 'corrective-actions' || requestedRoute === 'inspections' || requestedRoute === 'administration' || requestedRoute === 'users' || requestedRoute === 'roles-permissions' || requestedRoute === 'profile' || requestedRoute === 'preferences' || requestedRoute === 'activity-log' || requestedRoute === 'settings' || requestedRoute === 'policy-objectives-register' || requestedRoute === 'legal-compliance-obligations-register' || requestedRoute === 'lessons-learned' || requestedRoute.startsWith('lessons-learned/')
+      if (protectedRoute) {
+        if (sessionLoading) content = <BootLoadingScreen label="Checking your session…" isDarkMode={isDarkMode} />
+        else if (!session) content = <SignInPage />
+        else content = <ProtectedApp key={session.user.id} session={session} isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+      } else {
+        content = <LandingPage isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+      }
+    }
+  }
 
-  const requestedRoute = getHashRoute()
-  const isUiBuilderPath = window.location.pathname.replace(/\/+$/, '').endsWith('/ui-builder')
-  if (requestedRoute === 'ui-builder' || isUiBuilderPath) {
-    return <UiBuilderPage isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
-  }
-  if (requestedRoute === 'mfa') {
-    window.location.hash = '#dashboard'
-    return <BootLoadingScreen label="Opening your workspace…" isDarkMode={isDarkMode} />
-  }
-  // These routes show organization-specific pages, so require a signed-in session first.
-  // Public pages and account routes are handled elsewhere; ProtectedApp then loads organization access.
-  const protectedRoute = requestedRoute === 'dashboard' || requestedRoute === 'report-incident' || requestedRoute === 'incident-detail' || requestedRoute === 'my-reports' || requestedRoute === 'assigned-actions' || requestedRoute === 'investigation-dashboard' || requestedRoute === 'my-account' || requestedRoute === 'my-workspace' || requestedRoute === 'ai-assistant' || requestedRoute === 'knowledge' || requestedRoute === 'executive-analytics' || requestedRoute === 'marketplace' || requestedRoute === 'incidents' || requestedRoute === 'corrective-actions' || requestedRoute === 'inspections' || requestedRoute === 'administration' || requestedRoute === 'users' || requestedRoute === 'roles-permissions' || requestedRoute === 'profile' || requestedRoute === 'preferences' || requestedRoute === 'activity-log' || requestedRoute === 'settings' || requestedRoute === 'policy-objectives-register' || requestedRoute === 'legal-compliance-obligations-register' || requestedRoute === 'lessons-learned' || requestedRoute.startsWith('lessons-learned/')
-  if (protectedRoute) {
-    if (sessionLoading) return <BootLoadingScreen label="Checking your session…" isDarkMode={isDarkMode} />
-    if (!session) return <SignInPage />
-    return <ProtectedApp key={session.user.id} session={session} isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
-  }
-
-  return <LandingPage isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+  return (
+    <Suspense fallback={<BootLoadingScreen label="Opening SentinelQHSE…" isDarkMode={isDarkMode} />}>
+      {content}
+    </Suspense>
+  )
 }

@@ -162,26 +162,35 @@ function escapeSearch(value: string) {
   return value.replace(/[%,().]/g, (character) => `\\${character}`)
 }
 
+const organizationContextTtlMs = 60_000
+let organizationContextCache: { userId: string; organizationId: string; expiresAt: number } | null = null
+
 export async function getOrganizationContext(client: SupabaseClient): Promise<OrganizationContext> {
-  const { data: { user }, error: userError } = await client.auth.getUser()
-  if (userError || !user) throw new Error('Your session is no longer valid.')
+  // Reading the session is local; validating the JWT with the auth server on every
+  // service call added a full network round trip to each page load and mutation.
+  const { data: { session }, error: sessionError } = await client.auth.getSession()
+  const user = session?.user
+  if (sessionError || !user) throw new Error('Your session is no longer valid.')
 
-  const { data: profile, error: profileError } = await client
-    .from('profiles')
-    .select('organization_id')
-    .eq('id', user.id)
-    .single()
+  if (organizationContextCache && organizationContextCache.userId === user.id && organizationContextCache.expiresAt > Date.now()) {
+    return { userId: organizationContextCache.userId, organizationId: organizationContextCache.organizationId }
+  }
+
+  // Resolve the profile and membership in one parallel step instead of a serial chain.
+  const [{ data: profile, error: profileError }, { data: memberships, error: membershipError }] = await Promise.all([
+    client.from('profiles').select('organization_id').eq('id', user.id).single(),
+    client.from('memberships').select('organization_id').eq('user_id', user.id),
+  ])
   if (profileError || !profile?.organization_id) throw new Error('Your account is not assigned to an organization.')
+  if (membershipError) throw new Error('You do not have access to this organization.')
+  const rows = (memberships || []) as Array<{ organization_id: string }>
+  if (!rows.some((membership) => membership.organization_id === profile.organization_id)) {
+    throw new Error('You do not have access to this organization.')
+  }
 
-  const { data: membership, error: membershipError } = await client
-    .from('memberships')
-    .select('id')
-    .eq('user_id', user.id)
-    .eq('organization_id', profile.organization_id)
-    .maybeSingle()
-  if (membershipError || !membership) throw new Error('You do not have access to this organization.')
-
-  return { userId: user.id, organizationId: profile.organization_id }
+  const organizationId = profile.organization_id
+  organizationContextCache = { userId: user.id, organizationId, expiresAt: Date.now() + organizationContextTtlMs }
+  return { userId: user.id, organizationId }
 }
 
 async function getLinkedActionIncidentIds(client: SupabaseClient, organizationId: string, incidentFilter: IncidentListFilters['incidentFilter']) {
