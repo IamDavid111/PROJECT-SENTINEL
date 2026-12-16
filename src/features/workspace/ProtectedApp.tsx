@@ -45,6 +45,8 @@ const InvestigationRegister = lazy(() => import('../qhse/InvestigationRegister')
 const SafetyIntelligencePage = lazy(() => import('../safety-intelligence/SafetyIntelligencePage').then((module) => ({ default: module.SafetyIntelligencePage })))
 const MyAccountWorkspace = lazy(() => import('./AccountWorkspaces').then((module) => ({ default: module.MyAccountWorkspace })))
 const MyWorkspace = lazy(() => import('./AccountWorkspaces').then((module) => ({ default: module.MyWorkspace })))
+const IncidentNotificationsPage = lazy(() => import('../incidents/IncidentNotificationsPage').then((module) => ({ default: module.IncidentNotificationsPage })))
+const LessonNotificationsPage = lazy(() => import('../lessons/LessonNotificationsPage').then((module) => ({ default: module.LessonNotificationsPage })))
 const PolicyObjectivesRegisterPage = lazy(() => import('../safety-policy/PolicyObjectivesRegisterPage').then((module) => ({ default: module.PolicyObjectivesRegisterPage })))
 const LessonsLearnedPage = lazy(() => import('../lessons/LessonsLearnedPage').then((module) => ({ default: module.LessonsLearnedPage })))
 const LessonDetailPage = lazy(() => import('../lessons/LessonDetailPage').then((module) => ({ default: module.LessonDetailPage })))
@@ -466,7 +468,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const currentNavigation = [...primaryNavigation, ...secondaryNavigation, ...futureModuleRoutes].find((item) => item.route === route)
   const currentRouteAuthorized = route === 'my-account'
     ? canAccess('view_profile') || canAccess('view_activity')
-    : route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard'
+    : route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard' || route === 'incident-notifications' || route === 'lesson-notifications'
     ? canAccess('view_own_reports')
     : route === 'policy-objectives-register' || route === 'legal-compliance-obligations-register'
     ? true
@@ -521,7 +523,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     if (!policyVerified) return
     if (!loading && route === 'inspections' && !investigationsAccess.loaded) return
     if (!loading && route === 'settings' && !rolePermissionsLoaded) return
-    if (!loading && (route === 'my-account' || route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && !rolePermissionsLoaded) return
+    if (!loading && (route === 'my-account' || route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard' || route === 'incident-notifications' || route === 'lesson-notifications') && !rolePermissionsLoaded) return
     if (!loading && route === 'investigation-dashboard' && !investigationTeams.isFetched) return
     if (!loading && route === 'settings' && !canManageCompanySettings && (!policyObjectivesAccess.loaded || !legalComplianceAccess.loaded)) return
     if (!loading && route === 'settings' && !canOpenSettings) {
@@ -1056,6 +1058,8 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           {route === 'roles-permissions' && canAccess('view_roles_permissions') && <RolesPermissionsWorkspace organizationId={organizationId} canManage={role === 'Super Administrator' && canAccess('manage_roles_permissions')} />}
           {route === 'my-account' && (canAccess('view_profile') || canAccess('view_activity')) && <MyAccountWorkspace userId={session.user.id} organizationId={organizationId} email={session.user.email || ''} canViewProfile={canAccess('view_profile')} canViewActivity={canAccess('view_activity')} canManagePublishNotifications={role === 'Super Administrator'} />}
           {(route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && canAccess('view_own_reports') && <MyWorkspace client={supabase} organizationId={organizationId} userId={session.user.id} canViewAllIncidents={canAccess('view_all_incidents')} canCloseIncidents={canAccess('close_incidents')} canExportReports={canAccess('export_reports')} canManageActions={canManageActions} canViewAllAssignedActions={canAccess('view_all_assigned_actions')} investigationTeams={investigationTeams.data || []} canCreateAction={canManageActions} />}
+          {route === 'incident-notifications' && canAccess('view_own_reports') && <IncidentNotificationsPage client={supabase} />}
+          {route === 'lesson-notifications' && canAccess('view_own_reports') && <LessonNotificationsPage client={supabase} userId={session.user.id} />}
           {route === 'policy-objectives-register' && <PolicyObjectivesRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'legal-compliance-obligations-register' && <LegalComplianceObligationsRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'settings' && canOpenSettings && (
