@@ -857,6 +857,10 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         aria-label="Workspace navigation"
         inert={isPhoneViewport && !mobileSidebarOpen}
       >
+        <a className="brand workspace-brand" href="#dashboard" onClick={() => handleNavClick('dashboard')}>   
+          <BrandMark size="md" className="rounded-lg" />
+          <span className="brand-copy"><strong>SentinelQHSE<sup>™</sup></strong><small>SAFETY INTELLIGENCE</small></span>
+        </a>
         <button
           type="button"
           className="workspace-sidebar-toggle"
@@ -867,10 +871,6 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         >
           <Icon name="chevronRight" size={17} className={sidebarCollapsed ? '' : 'workspace-sidebar-toggle-expanded'} />
         </button>
-        <a className="brand workspace-brand" href="#dashboard" onClick={() => handleNavClick('dashboard')}>   
-          <BrandMark size="md" className="rounded-lg" />
-          <span className="brand-copy"><strong>SentinelQHSE<sup>™</sup></strong><small>SAFETY INTELLIGENCE</small></span>
-        </a>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           {visiblePrimaryNavigation.map((item) => {
             const link = (

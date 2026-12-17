@@ -1376,13 +1376,14 @@ blockquote footer span {
 }
 
 .workspace-sidebar-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  width: 100%;
+  justify-content: center;
+  align-self: flex-end;
+  width: auto;
   min-height: 34px;
   padding: 4px 8px;
-  margin-bottom: 14px;
+  margin: 10px 0 0;
   border: 0;
   border-radius: 7px;
   color: #9fb0c5;
@@ -1422,7 +1423,7 @@ blockquote footer span {
 .workspace-nav {
   display: grid;
   gap: 5px;
-  margin-top: 42px;
+  margin-top: 24px;
 }
 
 .workspace-nav a,
@@ -1519,8 +1520,8 @@ blockquote footer span {
 
   .sidebar-collapsed .workspace-sidebar-toggle {
     justify-content: center;
-    padding-right: 0;
-    padding-left: 0;
+    padding-right: 6px;
+    padding-left: 6px;
   }
 
   .sidebar-collapsed .workspace-brand {
@@ -1687,7 +1688,7 @@ blockquote footer span {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 7px clamp(24px, 4vw, 56px);
+  padding: 7px max(24px, calc((100% - 1200px) / 2));
   background: #fff;
   border-bottom: 1px solid #dfe5ec;
   position: sticky;
@@ -1731,18 +1732,19 @@ blockquote footer span {
 /* One-line orientation row: eyebrow · title · breadcrumb */
 .workspace-emergency-panel {
   display: flex;
-  flex: 0 1 260px;
+  flex: 0 1 300px;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
+  font-family: var(--font-display);
 }
 
 .workspace-emergency-label {
   color: #14c9a6;
   font-size: 10px;
   letter-spacing: 0.16em;
-  font-weight: 800;
+  font-weight: 600;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1765,28 +1767,31 @@ blockquote footer span {
 }
 
 .workspace-emergency-contact span {
+  order: 1;
   color: #ff8a80;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
 .workspace-emergency-contact strong {
-  flex: 1 1 0;
+  order: 0;
+  flex: 1 1 100%;
   min-width: 0;
   overflow: hidden;
   color: #ff6b57;
   font-size: 17px;
-  letter-spacing: -0.02em;
-  font-weight: 800;
+  letter-spacing: -0.01em;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .workspace-emergency-contact small {
-  flex: 0 0 100%;
+  order: 2;
+  flex: 0 0 auto;
   white-space: nowrap;
 }
 
@@ -1795,7 +1800,7 @@ blockquote footer span {
   color: #ff9b8f;
   font-size: 13px;
   line-height: 1.3;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1853,7 +1858,9 @@ blockquote footer span {
   max-width: 230px;
   overflow: hidden;
   color: #61718b;
+  font-family: var(--font-display);
   font-size: 14px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4792,6 +4799,8 @@ blockquote footer span {
   .workspace-topbar {
     align-items: flex-start;
     flex-direction: column;
+    padding-right: 14px;
+    padding-left: 14px;
   }
 
   .workspace-actions {
