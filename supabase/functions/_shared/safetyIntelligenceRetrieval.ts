@@ -44,6 +44,38 @@ export async function resolveSafetyScope(client: SupabaseClient, context: AiAcce
 type ReadLimits = { pageSize: number; maxRows: number }
 const defaultLimits: ReadLimits = { pageSize: 500, maxRows: 10_000 }
 
+type DatasetPage<T> = { rows: T[]; complete: boolean }
+const datasetPageSchema = <T extends z.ZodTypeAny>(row: T) => z.object({ rows: z.array(row), complete: z.boolean() })
+const safetyDatasetRpcSchema = z.object({
+  incidents: datasetPageSchema(safetyIncidentSchema),
+  corrective_actions: datasetPageSchema(safetyActionSchema),
+  actions: datasetPageSchema(safetyNewActionSchema),
+  investigations: datasetPageSchema(safetyInvestigationSchema),
+  causes: datasetPageSchema(safetyCauseSchema),
+  findings: datasetPageSchema(safetyFindingSchema),
+  closures: datasetPageSchema(safetyClosureSchema),
+  sites: datasetPageSchema(safetySiteSchema),
+  facilities: datasetPageSchema(safetyFacilitySchema),
+  company_settings: safetyCompanySettingsSchema.nullable(),
+})
+type SafetyDatasetRpc = z.infer<typeof safetyDatasetRpcSchema>
+
+// Fast path: one set-based SECURITY DEFINER call that already resolves the caller's
+// visibility. Returns null when unavailable so the paged table reads remain a fallback.
+async function loadSafetyDatasetRpc(client: SupabaseClient, organizationId: string, maxRows: number): Promise<SafetyDatasetRpc | null> {
+  try {
+    const { data, error } = await client.rpc('get_safety_intelligence_dataset', {
+      p_organization_id: organizationId,
+      p_max_rows: maxRows,
+    })
+    if (error || !data) return null
+    const parsed = safetyDatasetRpcSchema.safeParse(data)
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+
 async function readPages<T>(
   client: SupabaseClient, organizationId: string, table: string, columns: string,
   schema: z.ZodType<T>, key: string, limits: ReadLimits, omitDrafts = false,
@@ -87,19 +119,43 @@ export async function retrieveSafetyDataset(
   const org = context.organizationId
   const canReadOrganization = await canReadOrganizationIncidents(client, context)
   // Only the caller's anon-key/token client is accepted. No privileged client is created here.
-  const [incidents, legacyActions, newActions, investigations, causes, findings, closures, sites, facilities, settingsResult] = await Promise.all([
-    readPages(client, org, 'incidents', 'id,organization_id,reference_number,title,report_type,status,occurred_at,reported_at,updated_at,site_id,facility_id,department,shift,severity,potential_severity,incident_category,client_submission_id,digital_signature,is_anonymous', safetyIncidentSchema, 'id', limits, true),
-    readPages(client, org, 'corrective_actions', 'id,organization_id,incident_id,title,status,due_date', safetyActionSchema, 'id', limits),
-    readPages(client, org, 'actions', 'id,organization_id,incident_id,description,type,status,due_at', safetyNewActionSchema, 'id', limits),
-    readPages(client, org, 'investigations', 'id,organization_id,incident_id,status,completed_at,findings_summary', safetyInvestigationSchema, 'id', limits),
-    readPages(client, org, 'investigation_root_causes', 'id,organization_id,investigation_id,root_cause_statement,cause_category', safetyCauseSchema, 'id', limits),
-    readPages(client, org, 'investigation_findings', 'id,organization_id,investigation_id,description,finding_type', safetyFindingSchema, 'id', limits),
-    readPages(client, org, 'incident_closures', 'incident_id,organization_id,closed_at,root_cause,corrective_action', safetyClosureSchema, 'incident_id', limits),
-    readPages(client, org, 'sites', 'id,organization_id,name', safetySiteSchema, 'id', limits),
-    readPages(client, org, 'facilities', 'id,organization_id,site_id,name', safetyFacilitySchema, 'id', limits),
-    client.from('company_settings').select('organization_id,operational_sites,departments,severity_levels,incident_categories')
-      .eq('organization_id', org).maybeSingle(),
-  ])
+  const rpcDataset = await loadSafetyDatasetRpc(client, org, limits.maxRows)
+  let incidents: DatasetPage<z.infer<typeof safetyIncidentSchema>>
+  let legacyActions: DatasetPage<z.infer<typeof safetyActionSchema>>
+  let newActions: DatasetPage<z.infer<typeof safetyNewActionSchema>>
+  let investigations: DatasetPage<z.infer<typeof safetyInvestigationSchema>>
+  let causes: DatasetPage<z.infer<typeof safetyCauseSchema>>
+  let findings: DatasetPage<z.infer<typeof safetyFindingSchema>>
+  let closures: DatasetPage<z.infer<typeof safetyClosureSchema>>
+  let sites: DatasetPage<z.infer<typeof safetySiteSchema>>
+  let facilities: DatasetPage<z.infer<typeof safetyFacilitySchema>>
+  let settingsResult: { data: unknown; error: unknown }
+  if (rpcDataset) {
+    incidents = rpcDataset.incidents
+    legacyActions = rpcDataset.corrective_actions
+    newActions = rpcDataset.actions
+    investigations = rpcDataset.investigations
+    causes = rpcDataset.causes
+    findings = rpcDataset.findings
+    closures = rpcDataset.closures
+    sites = rpcDataset.sites
+    facilities = rpcDataset.facilities
+    settingsResult = { data: rpcDataset.company_settings, error: null }
+  } else {
+    ;[incidents, legacyActions, newActions, investigations, causes, findings, closures, sites, facilities, settingsResult] = await Promise.all([
+      readPages(client, org, 'incidents', 'id,organization_id,reference_number,title,report_type,status,occurred_at,reported_at,updated_at,site_id,facility_id,department,shift,severity,potential_severity,incident_category,client_submission_id,digital_signature,is_anonymous', safetyIncidentSchema, 'id', limits, true),
+      readPages(client, org, 'corrective_actions', 'id,organization_id,incident_id,title,status,due_date', safetyActionSchema, 'id', limits),
+      readPages(client, org, 'actions', 'id,organization_id,incident_id,description,type,status,due_at', safetyNewActionSchema, 'id', limits),
+      readPages(client, org, 'investigations', 'id,organization_id,incident_id,status,completed_at,findings_summary', safetyInvestigationSchema, 'id', limits),
+      readPages(client, org, 'investigation_root_causes', 'id,organization_id,investigation_id,root_cause_statement,cause_category', safetyCauseSchema, 'id', limits),
+      readPages(client, org, 'investigation_findings', 'id,organization_id,investigation_id,description,finding_type', safetyFindingSchema, 'id', limits),
+      readPages(client, org, 'incident_closures', 'incident_id,organization_id,closed_at,root_cause,corrective_action', safetyClosureSchema, 'incident_id', limits),
+      readPages(client, org, 'sites', 'id,organization_id,name', safetySiteSchema, 'id', limits),
+      readPages(client, org, 'facilities', 'id,organization_id,site_id,name', safetyFacilitySchema, 'id', limits),
+      client.from('company_settings').select('organization_id,operational_sites,departments,severity_levels,incident_categories')
+        .eq('organization_id', org).maybeSingle(),
+    ])
+  }
   if (settingsResult.error) throw new SafetyRetrievalError()
   const settings = safetyCompanySettingsSchema.nullable().safeParse(settingsResult.data)
   if (!settings.success || (settings.data && settings.data.organization_id !== org)) throw new SafetyRetrievalError()

@@ -226,15 +226,15 @@ export async function getActionsWorkspace(
   const incidentRows: EligibleIncident[] = []
   let totalEligibleIncidents = 0
   if (!assignedOnly) {
-    const { data: page, error: incidentError, count } = await client.from('incidents')
-      .select('id, reference_number, title, status, is_anonymous', { count: 'exact' })
-      .eq('organization_id', context.organizationId)
-      .in('status', ['submitted', 'under_review', 'investigation', 'corrective_action', 'pending_verification'])
-      .order('created_at', { ascending: false })
-      .range((incidentPage - 1) * 20, incidentPage * 20 - 1)
+    const { data: options, error: incidentError } = await client.rpc('get_action_incident_options', {
+      p_organization_id: context.organizationId,
+      p_page: incidentPage,
+      p_page_size: 20,
+    })
     if (incidentError) throw new Error('Unable to load eligible incidents for action assignment.')
-    incidentRows.push(...(page || []) as EligibleIncident[])
-    totalEligibleIncidents = count || 0
+    const result = (options || { items: [], total: 0 }) as { items?: EligibleIncident[]; total?: number | string }
+    incidentRows.push(...(result.items || []))
+    totalEligibleIncidents = Number(result.total || 0)
   }
   const linkedIncidentIds = [...new Set((actions || [])
     .map((action) => (action as ActionRecord).incident_id)

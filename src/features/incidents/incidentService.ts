@@ -158,30 +158,35 @@ function toIncidentPerson(row: IncidentPersonRow): IncidentPerson {
   }
 }
 
-function escapeSearch(value: string) {
-  return value.replace(/[%,().]/g, (character) => `\\${character}`)
-}
+const organizationContextTtlMs = 60_000
+let organizationContextCache: { userId: string; organizationId: string; expiresAt: number } | null = null
 
 export async function getOrganizationContext(client: SupabaseClient): Promise<OrganizationContext> {
-  const { data: { user }, error: userError } = await client.auth.getUser()
-  if (userError || !user) throw new Error('Your session is no longer valid.')
+  // Reading the session is local; validating the JWT with the auth server on every
+  // service call added a full network round trip to each page load and mutation.
+  const { data: { session }, error: sessionError } = await client.auth.getSession()
+  const user = session?.user
+  if (sessionError || !user) throw new Error('Your session is no longer valid.')
 
-  const { data: profile, error: profileError } = await client
-    .from('profiles')
-    .select('organization_id')
-    .eq('id', user.id)
-    .single()
+  if (organizationContextCache && organizationContextCache.userId === user.id && organizationContextCache.expiresAt > Date.now()) {
+    return { userId: organizationContextCache.userId, organizationId: organizationContextCache.organizationId }
+  }
+
+  // Resolve the profile and membership in one parallel step instead of a serial chain.
+  const [{ data: profile, error: profileError }, { data: memberships, error: membershipError }] = await Promise.all([
+    client.from('profiles').select('organization_id').eq('id', user.id).single(),
+    client.from('memberships').select('organization_id').eq('user_id', user.id),
+  ])
   if (profileError || !profile?.organization_id) throw new Error('Your account is not assigned to an organization.')
+  if (membershipError) throw new Error('You do not have access to this organization.')
+  const rows = (memberships || []) as Array<{ organization_id: string }>
+  if (!rows.some((membership) => membership.organization_id === profile.organization_id)) {
+    throw new Error('You do not have access to this organization.')
+  }
 
-  const { data: membership, error: membershipError } = await client
-    .from('memberships')
-    .select('id')
-    .eq('user_id', user.id)
-    .eq('organization_id', profile.organization_id)
-    .maybeSingle()
-  if (membershipError || !membership) throw new Error('You do not have access to this organization.')
-
-  return { userId: user.id, organizationId: profile.organization_id }
+  const organizationId = profile.organization_id
+  organizationContextCache = { userId: user.id, organizationId, expiresAt: Date.now() + organizationContextTtlMs }
+  return { userId: user.id, organizationId }
 }
 
 async function getLinkedActionIncidentIds(client: SupabaseClient, organizationId: string, incidentFilter: IncidentListFilters['incidentFilter']) {
@@ -204,6 +209,9 @@ async function getLinkedActionIncidentIds(client: SupabaseClient, organizationId
   return [...linkedIncidentIds]
 }
 
+// Every incident register query runs through a set-based SECURITY DEFINER function.
+// The previous table/RLS path evaluated can_view_incident() per row, which made a
+// count alone take ~2.5 seconds for organizations with ~1,000 incidents.
 async function queryIncidents(
   client: SupabaseClient,
   filters: IncidentListFilters = {},
@@ -215,54 +223,40 @@ async function queryIncidents(
   const context = suppliedContext || await getOrganizationContext(client)
   const page = filters.page || 1
   const pageSize = filters.pageSize || defaultPageSize
-  const from = (page - 1) * pageSize
-  const to = from + pageSize - 1
-  let query = (scope === 'own'
-    ? client.rpc('get_my_incidents', undefined, { count: 'exact' })
-    : client.from('incidents'))
-    .select(countOnly ? 'id' : incidentSummaryColumns, { count: 'exact', head: countOnly })
-    .eq('organization_id', context.organizationId)
-    .order('created_at', { ascending: false })
-    .range(from, to)
 
-  if (filters.incidentFilter === 'draft') {
-    query = query.eq('status', 'draft')
-    if (scope !== 'own') query = query.eq('created_by', context.userId)
-  } else {
-    if (scope !== 'own') query = query.neq('status', 'draft')
-    if (filters.incidentFilter === 'submitted' || filters.incidentFilter === 'closed') query = query.eq('status', filters.incidentFilter)
-  }
-
-  if (filters.status === 'open') query = query.in('status', openIncidentStatuses())
-  else if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status)
-  if (filters.reportType && filters.reportType !== 'all') query = query.eq('report_type', filters.reportType)
-  if (filters.incidentCategory && filters.incidentCategory !== 'all') query = query.eq('incident_category', filters.incidentCategory)
-  if (filters.severity && filters.severity !== 'all') {
-    const patterns = incidentSeverityFilterPatterns(filters.severity)
-    // Effective severity: match either the actual or the potential severity
-    // column, matching Executive Analytics and the dashboard.
-    const orPatterns = patterns.flatMap((pattern) => [`severity.ilike.${pattern}`, `potential_severity.ilike.${pattern}`])
-    if (orPatterns.length) query = query.or(orPatterns.join(','))
-  }
-  if (filters.siteId && filters.siteId !== 'all') query = query.eq('site_id', filters.siteId)
-  if (filters.department && filters.department !== 'all') query = query.eq('department', filters.department)
-  if (filters.search) {
-    const search = escapeSearch(filters.search)
-    query = query.or(`reference_number.ilike.%${search}%,title.ilike.%${search}%,location.ilike.%${search}%`)
-  }
-  if (filters.dateFrom) query = query.gte('occurred_at', `${filters.dateFrom}T00:00:00.000Z`)
-  if (filters.dateTo) query = query.lte('occurred_at', `${filters.dateTo}T23:59:59.999Z`)
-
+  let actionIncidentIds: string[] | null = null
   if (filters.incidentFilter === 'investigation' || filters.incidentFilter === 'corrective_action' || filters.incidentFilter === 'preventive_action') {
-    const incidentIds = suppliedActionIncidentIds ?? await getLinkedActionIncidentIds(client, context.organizationId, filters.incidentFilter) ?? []
-    if (!incidentIds.length) return { items: [], page, pageSize, total: 0 }
-    query = query.in('id', incidentIds)
+    actionIncidentIds = suppliedActionIncidentIds ?? await getLinkedActionIncidentIds(client, context.organizationId, filters.incidentFilter)
+    if (!actionIncidentIds || !actionIncidentIds.length) return { items: [], page, pageSize, total: 0 }
   }
 
-  const { data, error, count } = await query
+  const { data, error } = await client.rpc('get_incident_register', {
+    p_organization_id: context.organizationId,
+    p_scope: scope,
+    p_page: page,
+    p_page_size: pageSize,
+    p_count_only: countOnly,
+    p_incident_filter: filters.incidentFilter || 'all',
+    p_statuses: filters.status === 'open' ? openIncidentStatuses() : filters.status && filters.status !== 'all' ? [filters.status] : null,
+    p_report_type: filters.reportType && filters.reportType !== 'all' ? filters.reportType : null,
+    p_incident_category: filters.incidentCategory && filters.incidentCategory !== 'all' ? filters.incidentCategory : null,
+    p_severity_patterns: filters.severity && filters.severity !== 'all' ? incidentSeverityFilterPatterns(filters.severity) : null,
+    p_site_id: filters.siteId && filters.siteId !== 'all' ? filters.siteId : null,
+    p_department: filters.department && filters.department !== 'all' ? filters.department : null,
+    p_search: filters.search || null,
+    p_date_from: filters.dateFrom ? `${filters.dateFrom}T00:00:00.000Z` : null,
+    p_date_to: filters.dateTo ? `${filters.dateTo}T23:59:59.999Z` : null,
+    p_incident_ids: actionIncidentIds,
+  })
   if (error) throw new Error('Unable to load incident reports.')
-  if (data !== null && !Array.isArray(data)) throw new Error('Invalid incident report response.')
-  return { items: ((data || []) as unknown as IncidentRow[]).map(toIncidentSummary), page, pageSize, total: count || 0 }
+  const result = data as { total?: number | string; items?: unknown } | null
+  if (!result || !Array.isArray(result.items)) throw new Error('Invalid incident report response.')
+  return {
+    items: countOnly ? [] : (result.items as IncidentRow[]).map(toIncidentSummary),
+    page,
+    pageSize,
+    total: Number(result.total || 0),
+  }
 }
 
 export async function getIncidents(client: SupabaseClient, filters: IncidentListFilters = {}, scope: IncidentListScope = 'organization'): Promise<IncidentListResult> {
@@ -296,18 +290,32 @@ export async function getIncidentTypeCounts(
   filters: IncidentListFilters = {},
   scope: IncidentListScope = 'organization',
 ): Promise<{ byType: Record<string, number>; open: number; closed: number }> {
-  const base = { ...filters, page: 1, pageSize: 1 }
   const context = await getOrganizationContext(client)
   const actionIncidentIds = await getLinkedActionIncidentIds(client, context.organizationId, filters.incidentFilter)
-  const [typeEntries, openResult, closedResult] = await Promise.all([
-    Promise.all(incidentReportTypes.map(async (reportType) => {
-      const result = await queryIncidents(client, { ...base, reportType }, scope, true, context, actionIncidentIds)
-      return [reportType, result.total] as const
-    })),
-    queryIncidents(client, { ...base, status: 'open' }, scope, true, context, actionIncidentIds),
-    queryIncidents(client, { ...base, status: 'closed' }, scope, true, context, actionIncidentIds),
-  ])
-  return { byType: Object.fromEntries(typeEntries), open: openResult.total, closed: closedResult.total }
+  const { data, error } = await client.rpc('get_incident_type_counts', {
+    p_organization_id: context.organizationId,
+    p_scope: scope,
+    p_incident_filter: filters.incidentFilter || 'all',
+    p_status: filters.status || 'all',
+    p_open_statuses: openIncidentStatuses(),
+    p_report_type: filters.reportType && filters.reportType !== 'all' ? filters.reportType : null,
+    p_incident_category: filters.incidentCategory && filters.incidentCategory !== 'all' ? filters.incidentCategory : null,
+    p_severity_patterns: filters.severity && filters.severity !== 'all' ? incidentSeverityFilterPatterns(filters.severity) : null,
+    p_site_id: filters.siteId && filters.siteId !== 'all' ? filters.siteId : null,
+    p_department: filters.department && filters.department !== 'all' ? filters.department : null,
+    p_search: filters.search || null,
+    p_date_from: filters.dateFrom ? `${filters.dateFrom}T00:00:00.000Z` : null,
+    p_date_to: filters.dateTo ? `${filters.dateTo}T23:59:59.999Z` : null,
+    p_incident_ids: actionIncidentIds,
+  })
+  if (error) throw new Error('Unable to load incident type counts.')
+  const counts = data as { byType?: Record<string, number | string>; open?: number | string; closed?: number | string } | null
+  if (!counts || !counts.byType || typeof counts.byType !== 'object') throw new Error('Invalid incident type count response.')
+  return {
+    byType: Object.fromEntries(incidentReportTypes.map((reportType) => [reportType, Number(counts.byType?.[reportType] || 0)])),
+    open: Number(counts.open || 0),
+    closed: Number(counts.closed || 0),
+  }
 }
 
 // Offline sync checks this organization-scoped server record before retrying a saved draft's submission.

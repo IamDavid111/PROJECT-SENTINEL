@@ -1,4 +1,4 @@
-export type AuthRoute = 'sign-in' | 'register' | 'forgot-password' | 'reset-password' | 'change-password' | 'invite-signup' | 'demo'
+export type AuthRoute = 'sign-in' | 'register' | 'forgot-password' | 'reset-password' | 'change-password' | 'invite-signup' | 'admin-invite' | 'demo'
 
 // Supabase's email links (invite, magic link, recovery) hand the session over
 // as a second hash fragment, producing a malformed URL such as
@@ -22,7 +22,7 @@ export function getAuthRoute(): AuthRoute | null {
   if (route === 'contact' || route === 'contact-sales' || route === 'request-demo') {
     return 'demo'
   }
-  if (route === 'sign-in' || route === 'register' || route === 'forgot-password' || route === 'reset-password' || route === 'change-password' || route === 'invite-signup' || route === 'demo') {
+  if (route === 'sign-in' || route === 'register' || route === 'forgot-password' || route === 'reset-password' || route === 'change-password' || route === 'invite-signup' || route === 'admin-invite' || route === 'demo') {
     return route
   }
   // Email links enter on a query parameter so the URL fragment stays free for
@@ -30,6 +30,7 @@ export function getAuthRoute(): AuthRoute | null {
   // navigate away normally and the query cannot pin them to the auth screen.
   const query = new URLSearchParams(window.location.search)
   if (query.get('invite')) return 'invite-signup'
+  if (query.get('admin_invite')) return 'admin-invite'
   if (query.get('reset')) return 'reset-password'
   return null
 }

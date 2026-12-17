@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 
-import heroFacility from '../../assets/hero-facility.jpg'
+import heroFacility from '../../assets/hero-facility.webp'
 import { executiveAnalyticsAccessMessage } from '../../app/messages'
 import { futureModuleRoutes, primaryNavigation, secondaryNavigation } from '../../app/navigation'
 import { getAppRoute, type AppRoute } from '../../app/routes'
@@ -17,32 +17,37 @@ import { recordActivity } from '../../lib/activity'
 import { companySettingsEventMatchesOrganization, companySettingsUpdatedEvent, notifyCompanySettingsUpdated } from '../../lib/companySettingsSync'
 import { supabase } from '../../lib/supabase'
 import type { Role } from '../../types'
-import { AdministrationLandingPage } from '../administration/AdministrationLandingPage'
-import { RolesPermissionsWorkspace } from '../administration/roles/RolesPermissionsWorkspace'
-import { UsersWorkspace } from '../administration/users/UsersWorkspace'
 import { DashboardPage } from '../dashboard/DashboardPage'
-import { LegalComplianceObligationsRegisterPage } from '../compliance/LegalComplianceObligationsRegisterPage'
-import { SettingsPage } from '../settings/SettingsPage'
-import { IncidentDetailPage } from '../incidents/IncidentDetailPage'
-import { IncidentTypeSelectionPage } from '../incidents/IncidentTypeSelectionPage'
-import { MyReportsPage } from '../incidents/MyReportsPage'
 import { useIncidentClosureAccess, useIncidentOfflineSync } from '../incidents/useIncidentData'
-import { KnowledgePage } from '../knowledge/KnowledgePage'
-import { MarketplacePage } from '../marketplace/MarketplacePage'
-import { ActionsWorkspace } from '../qhse/ActionsWorkspace'
-import { InspectionWorkspace } from '../qhse/InspectionWorkspace'
-import { InvestigationRegister } from '../qhse/InvestigationRegister'
-import { SafetyIntelligencePage } from '../safety-intelligence/SafetyIntelligencePage'
 import { normalizeEmergencyContacts, type EmergencyContact } from '../settings/companySettingsTypes'
 import { OrganizationSetupPage } from '../setup/OrganizationSetupPage'
 import { SafetyPolicyAcknowledgement } from '../safety-policy/SafetyPolicyAcknowledgement'
-import { MyAccountWorkspace, MyWorkspace } from './AccountWorkspaces'
-import { PolicyObjectivesRegisterPage } from '../safety-policy/PolicyObjectivesRegisterPage'
 import { acknowledgeSafetyPolicy, getSafetyPolicyStatus, type SafetyPolicyStatus } from '../safety-policy/safetyPolicyService'
 import { getPolicyObjectivesCapabilities } from '../safety-policy/policyObjectivesService'
 import { getLegalComplianceCapabilities } from '../compliance/legalComplianceService'
 import { WorkspaceLoadingState } from './WorkspaceLoadingState'
 
+// Workspaces that are not the default landing screen are split into their own
+// chunks so first paint only ships the shell and the dashboard.
+const AdministrationLandingPage = lazy(() => import('../administration/AdministrationLandingPage').then((module) => ({ default: module.AdministrationLandingPage })))
+const RolesPermissionsWorkspace = lazy(() => import('../administration/roles/RolesPermissionsWorkspace').then((module) => ({ default: module.RolesPermissionsWorkspace })))
+const UsersWorkspace = lazy(() => import('../administration/users/UsersWorkspace').then((module) => ({ default: module.UsersWorkspace })))
+const LegalComplianceObligationsRegisterPage = lazy(() => import('../compliance/LegalComplianceObligationsRegisterPage').then((module) => ({ default: module.LegalComplianceObligationsRegisterPage })))
+const SettingsPage = lazy(() => import('../settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const IncidentDetailPage = lazy(() => import('../incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
+const IncidentTypeSelectionPage = lazy(() => import('../incidents/IncidentTypeSelectionPage').then((module) => ({ default: module.IncidentTypeSelectionPage })))
+const MyReportsPage = lazy(() => import('../incidents/MyReportsPage').then((module) => ({ default: module.MyReportsPage })))
+const KnowledgePage = lazy(() => import('../knowledge/KnowledgePage').then((module) => ({ default: module.KnowledgePage })))
+const MarketplacePage = lazy(() => import('../marketplace/MarketplacePage').then((module) => ({ default: module.MarketplacePage })))
+const ActionsWorkspace = lazy(() => import('../qhse/ActionsWorkspace').then((module) => ({ default: module.ActionsWorkspace })))
+const InspectionWorkspace = lazy(() => import('../qhse/InspectionWorkspace').then((module) => ({ default: module.InspectionWorkspace })))
+const InvestigationRegister = lazy(() => import('../qhse/InvestigationRegister').then((module) => ({ default: module.InvestigationRegister })))
+const SafetyIntelligencePage = lazy(() => import('../safety-intelligence/SafetyIntelligencePage').then((module) => ({ default: module.SafetyIntelligencePage })))
+const MyAccountWorkspace = lazy(() => import('./AccountWorkspaces').then((module) => ({ default: module.MyAccountWorkspace })))
+const MyWorkspace = lazy(() => import('./AccountWorkspaces').then((module) => ({ default: module.MyWorkspace })))
+const IncidentNotificationsPage = lazy(() => import('../incidents/IncidentNotificationsPage').then((module) => ({ default: module.IncidentNotificationsPage })))
+const LessonNotificationsPage = lazy(() => import('../lessons/LessonNotificationsPage').then((module) => ({ default: module.LessonNotificationsPage })))
+const PolicyObjectivesRegisterPage = lazy(() => import('../safety-policy/PolicyObjectivesRegisterPage').then((module) => ({ default: module.PolicyObjectivesRegisterPage })))
 const LessonsLearnedPage = lazy(() => import('../lessons/LessonsLearnedPage').then((module) => ({ default: module.LessonsLearnedPage })))
 const LessonDetailPage = lazy(() => import('../lessons/LessonDetailPage').then((module) => ({ default: module.LessonDetailPage })))
 
@@ -109,7 +114,6 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const [loading, setLoading] = useState(true)
   const [loadingGateComplete, setLoadingGateComplete] = useState(false)
   const [proceedToWorkspace, setProceedToWorkspace] = useState(false)
-  const [autoProceedSeconds, setAutoProceedSeconds] = useState(5)
   const [error, setError] = useState('')
   const [needsSetup, setNeedsSetup] = useState(false)
   const [navResetKey, setNavResetKey] = useState(0)
@@ -284,6 +288,13 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       }
       if (!active) return
       if (!profile) {
+        const { data: platformProfile } = await supabase.rpc('platform_admin_me')
+        if (!active) return
+        if (platformProfile) {
+          // A platform administrator has no company profile; send them to their own console.
+          window.location.hash = '#admin'
+          return
+        }
         setNeedsSetup(true)
         setLoading(false)
         return
@@ -295,6 +306,9 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       }
       if (profile?.full_name) setProfileName(profile.full_name)
       if (profile?.organization_id) {
+        // Policy verification does not depend on the organization lookup, so run it
+        // alongside the membership/organization requests instead of after them.
+        const policyVerification = verifySafetyPolicy(session.user.id)
         const [
           { data: membership, error: membershipError },
           { data: organization, error: organizationError },
@@ -348,7 +362,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           setCustomRolePermissions([])
         }
         setProfileLoadedForUser(session.user.id)
-        await verifySafetyPolicy(session.user.id)
+        await policyVerification
       }
       if (active) setLoading(false)
     }
@@ -419,20 +433,12 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
       setProceedToWorkspace(false)
       return
     }
-    const gateTimer = window.setTimeout(() => setLoadingGateComplete(true), 5000)
-    return () => window.clearTimeout(gateTimer)
+    // The loading screen only covers real data loading. It used to add a
+    // five-second timer (plus a second five-second auto-proceed countdown)
+    // after the workspace was already ready, which made every sign-in feel slow.
+    setLoadingGateComplete(true)
+    setProceedToWorkspace(true)
   }, [loading])
-
-  useEffect(() => {
-    if (!loadingGateComplete || proceedToWorkspace) return
-    setAutoProceedSeconds(5)
-    const countdown = window.setInterval(() => setAutoProceedSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
-    const autoProceed = window.setTimeout(() => setProceedToWorkspace(true), 5000)
-    return () => {
-      window.clearInterval(countdown)
-      window.clearTimeout(autoProceed)
-    }
-  }, [loadingGateComplete, proceedToWorkspace])
 
 // Closure authority comes from the database's user delegation, not a frontend role checkbox.
   // Inspections and corrective actions are gated purely on their catalog permissions, matching the
@@ -469,7 +475,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
   const currentNavigation = [...primaryNavigation, ...secondaryNavigation, ...futureModuleRoutes].find((item) => item.route === route)
   const currentRouteAuthorized = route === 'my-account'
     ? canAccess('view_profile') || canAccess('view_activity')
-    : route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard'
+    : route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard' || route === 'incident-notifications' || route === 'lesson-notifications'
     ? canAccess('view_own_reports')
     : route === 'policy-objectives-register' || route === 'legal-compliance-obligations-register'
     ? true
@@ -524,7 +530,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     if (!policyVerified) return
     if (!loading && route === 'inspections' && !investigationsAccess.loaded) return
     if (!loading && route === 'settings' && !rolePermissionsLoaded) return
-    if (!loading && (route === 'my-account' || route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && !rolePermissionsLoaded) return
+    if (!loading && (route === 'my-account' || route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard' || route === 'incident-notifications' || route === 'lesson-notifications') && !rolePermissionsLoaded) return
     if (!loading && route === 'investigation-dashboard' && !investigationTeams.isFetched) return
     if (!loading && route === 'settings' && !canManageCompanySettings && (!policyObjectivesAccess.loaded || !legalComplianceAccess.loaded)) return
     if (!loading && route === 'settings' && !canOpenSettings) {
@@ -796,7 +802,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  if (loading || !loadingGateComplete || !proceedToWorkspace) return <WorkspaceLoadingState backgroundImage={heroFacility} canProceed={loadingGateComplete} secondsUntilAuto={autoProceedSeconds} onProceed={() => setProceedToWorkspace(true)} isDarkMode={isDarkMode} />
+  if (loading || !loadingGateComplete || !proceedToWorkspace) return <WorkspaceLoadingState backgroundImage={heroFacility} canProceed={loadingGateComplete} secondsUntilAuto={0} onProceed={() => setProceedToWorkspace(true)} isDarkMode={isDarkMode} />
   if (error) return <div className="grid min-h-screen place-items-center bg-surface-soft p-6">
     <Card className="flex w-full max-w-md flex-col gap-4 p-6">
       <Alert tone="danger">Unable to load your organization access: {error}</Alert>
@@ -851,6 +857,10 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         aria-label="Workspace navigation"
         inert={isPhoneViewport && !mobileSidebarOpen}
       >
+        <a className="brand workspace-brand" href="#dashboard" onClick={() => handleNavClick('dashboard')}>   
+          <BrandMark size="md" className="rounded-lg" />
+          <span className="brand-copy"><strong>SentinelQHSE<sup>™</sup></strong><small>SAFETY INTELLIGENCE</small></span>
+        </a>
         <button
           type="button"
           className="workspace-sidebar-toggle"
@@ -861,10 +871,6 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
         >
           <Icon name="chevronRight" size={17} className={sidebarCollapsed ? '' : 'workspace-sidebar-toggle-expanded'} />
         </button>
-        <a className="brand workspace-brand" href="#dashboard" onClick={() => handleNavClick('dashboard')}>   
-          <BrandMark size="md" className="rounded-lg" />
-          <span className="brand-copy"><strong>SentinelQHSE<sup>™</sup></strong><small>SAFETY INTELLIGENCE</small></span>
-        </a>
         <nav className="workspace-nav" aria-label="Workspace navigation">
           {visiblePrimaryNavigation.map((item) => {
             const link = (
@@ -919,8 +925,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
                 onClick={() => setAccountExpanded((open) => !open)}
                 aria-expanded={accountExpanded}
               >
-                <span className="workspace-nav-icon" aria-hidden="true"><Icon name="profile" size={16} /></span>
-                <span className="workspace-account-label">Account</span>
+              <span className="workspace-account-label">Account</span>
                 <span className={`workspace-account-chevron${accountExpanded ? ' open' : ''}`} aria-hidden="true"><Icon name="chevronRight" size={14} /></span>
               </button>
               <div className={`workspace-account-items${accountExpanded ? ' expanded' : ''}`}>
@@ -989,6 +994,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           </div>
         </header>
         <section className="workspace-content">
+          <Suspense fallback={<Skeleton className="h-72 rounded-card" />}>
           {closureAccess.isError && <Alert tone="danger">
             {closureAccess.error.message}
             <Button
@@ -1058,6 +1064,8 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
           {route === 'roles-permissions' && canAccess('view_roles_permissions') && <RolesPermissionsWorkspace organizationId={organizationId} canManage={role === 'Super Administrator' && canAccess('manage_roles_permissions')} />}
           {route === 'my-account' && (canAccess('view_profile') || canAccess('view_activity')) && <MyAccountWorkspace userId={session.user.id} organizationId={organizationId} email={session.user.email || ''} canViewProfile={canAccess('view_profile')} canViewActivity={canAccess('view_activity')} canManagePublishNotifications={role === 'Super Administrator'} />}
           {(route === 'my-workspace' || route === 'my-reports' || route === 'assigned-actions' || route === 'investigation-dashboard') && canAccess('view_own_reports') && <MyWorkspace client={supabase} organizationId={organizationId} userId={session.user.id} canViewAllIncidents={canAccess('view_all_incidents')} canCloseIncidents={canAccess('close_incidents')} canExportReports={canAccess('export_reports')} canManageActions={canManageActions} canViewAllAssignedActions={canAccess('view_all_assigned_actions')} investigationTeams={investigationTeams.data || []} canCreateAction={canManageActions} />}
+          {route === 'incident-notifications' && canAccess('view_own_reports') && <IncidentNotificationsPage client={supabase} />}
+          {route === 'lesson-notifications' && canAccess('view_own_reports') && <LessonNotificationsPage client={supabase} userId={session.user.id} />}
           {route === 'policy-objectives-register' && <PolicyObjectivesRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'legal-compliance-obligations-register' && <LegalComplianceObligationsRegisterPage client={supabase} organizationId={organizationId} previousRoute={previousRoute} />}
           {route === 'settings' && canOpenSettings && (
@@ -1073,6 +1081,7 @@ export function ProtectedApp({ session, isDarkMode, onToggleTheme }: { session: 
               canUpdateLegalCompliance={canUpdateLegalCompliance}
             />
           )}
+          </Suspense>
         </section>
       </main>
     </div>

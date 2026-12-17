@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import customerBenefitsDashboard from '../../assets/benefits-dashboard.png'
+import customerBenefitsDashboard from '../../assets/benefits-dashboard.webp'
 import { BrandLockup } from '../../components/brand/BrandLockup'
 import { BrandedBackground } from '../../components/brand/BrandedBackground'
 import { Icon, IconButton, buttonVariants } from '../../components/ui'
@@ -190,6 +190,9 @@ export function LandingPage({ isDarkMode, onToggleTheme }: { isDarkMode: boolean
               src={customerBenefitsDashboard}
               alt="SentinelQHSE operational safety dashboard"
               className="w-full rounded-xl border border-white/10"
+              width={1454}
+              height={945}
+              decoding="async"
               fetchPriority="high"
             />
           </div>

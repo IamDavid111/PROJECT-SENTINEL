@@ -57,32 +57,6 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
   const [typeCounts, setTypeCounts] = useState<{ byType: Record<string, number>; open: number; closed: number } | null>(null)
   const incidents = useIncidents(supabase, filters, canViewAll ? selectedScope : 'own')
   const isOwnView = !canViewAll || selectedScope === 'own'
-  const notifications = useQuery({
-    queryKey: ['my-report-notifications', organization.data?.organizationId, organization.data?.userId],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('get_my_report_notifications')
-      if (error || !Array.isArray(data)) throw new Error('Unable to load your incident notifications.')
-      return data as Array<{ incident_id: string; status: 'investigation_assigned' | 'investigated' | 'closed' | 'reopened' }>
-    },
-    enabled: Boolean(isOwnView && organization.data?.userId),
-    refetchInterval: 60_000,
-  })
-  const lessonNotifications = useQuery({
-    queryKey: ['my-lesson-notifications', organization.data?.organizationId, organization.data?.userId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('lessons_learned_notifications')
-        .select('id, lesson_id, notification_type, message, created_at')
-        .eq('user_id', organization.data!.userId)
-        .order('created_at', { ascending: false })
-        .limit(10)
-      if (error) throw new Error('Unable to load Lessons Learned notifications.')
-      return data || []
-    },
-    enabled: Boolean(isOwnView && organization.data?.userId),
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-  })
   const incidentIds = incidents.data?.items.map((incident) => incident.id) || []
   const linkedActions = useQuery({
     queryKey: ['incident-linked-actions', organization.data?.organizationId || 'pending', organization.data?.userId || 'pending', incidentIds],
@@ -288,6 +262,16 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
                 }}
               />
             )}
+            {isOwnView && (
+              <>
+                <a href="#incident-notifications" className="text-sm font-medium text-brand-dark underline underline-offset-4">
+                  Incident notifications
+                </a>
+                <a href="#lesson-notifications" className="text-sm font-medium text-brand-dark underline underline-offset-4">
+                  Lesson notifications
+                </a>
+              </>
+            )}
             <a href="#lessons-learned" className="text-sm font-medium text-brand-dark underline underline-offset-4">
               Lessons Learned
             </a>
@@ -300,49 +284,6 @@ export function MyReportsPage({ supabase, canExport = false, canViewAll = false,
       {exportMessage && <Alert tone="success">{exportMessage}</Alert>}
       {incidents.isError && <Alert tone="danger">Unable to load incidents. Please try again.</Alert>}
       {linkedActions.isError && <Alert tone="danger">{linkedActions.error.message}</Alert>}
-      {isOwnView && notifications.isError && <Alert tone="danger">Unable to load your incident notifications.</Alert>}
-      {isOwnView && Boolean(notifications.data?.length) && (
-        <section className="rounded-xl border border-line p-4" aria-label="My incident notifications">
-          <h2 className="text-sm font-semibold">Incident notifications</h2>
-          <ul className="mt-2 grid gap-2">
-            {[...(notifications.data || [])].reverse().map((notification, index) => (
-              <li key={`${notification.incident_id}-${notification.status}-${index}`} className="text-sm">
-                <a className="text-brand-dark underline" href={`#incident-detail?id=${notification.incident_id}`}>{notification.incident_id}</a>
-                {' · '}{notification.status === 'investigation_assigned'
-                  ? 'Assigned for investigation'
-                  : notification.status === 'investigated'
-                    ? 'Investigated'
-                    : notification.status === 'reopened'
-                      ? 'Reopened'
-                      : 'Closed'}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {isOwnView && Boolean(lessonNotifications.data?.length) && (
-        <section className="rounded-xl border border-line p-4" aria-label="Lessons Learned notifications">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Lessons Learned notifications</h2>
-            <a href="#lessons-learned" className="text-sm font-medium text-brand-dark underline underline-offset-4">Open Lessons Learned</a>
-          </div>
-          <ul className="mt-2 grid gap-2">
-            {lessonNotifications.data?.map((notification) => (
-              <li key={notification.id} className="text-sm">
-                <a
-                  className="text-brand-dark underline"
-                  href={`#lessons-learned/${notification.lesson_id}`}
-                >
-                  {notification.message}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {isOwnView && lessonNotifications.isError && (
-        <Alert tone="warning">Lessons Learned notifications are temporarily unavailable.</Alert>
-      )}
 
       <section className="border-y border-line">
         <div className="grid grid-cols-2 gap-4 py-4 sm:grid-cols-3">
