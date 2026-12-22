@@ -79,19 +79,14 @@ export function DashboardCommandStrip({ userName, organizationName, role, stats,
     retry: false,
   })
 
-  return (
+  
+    return (
     <div className="grid gap-5 py-6">
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="h-px w-6 bg-brand" aria-hidden="true" />
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">{dateLabel}</span>
-            </div>
-            <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-              <span className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse" aria-hidden="true" />
-              As of {timeLabel}
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="h-px w-6 bg-brand" aria-hidden="true" />
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">{dateLabel}</span>
           </div>
 
           <h2 className="mt-3 font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -106,41 +101,49 @@ export function DashboardCommandStrip({ userName, organizationName, role, stats,
           </p>
         </div>
 
-        <div className="grid w-full gap-3">
-          <DashboardShortcutCard
-            href="#lessons-learned"
-            ariaLabel="Open Lessons Learned"
-            icon="knowledge"
-            title="Lessons Learned"
-            indicator={Boolean(lessonCounts.data?.newPublished)}
-          >
-            {lessonCounts.isPending ? (
-              <Skeleton className="mt-1 h-4 w-24" />
-            ) : (
-              <>
-                <span className="block truncate text-xs text-muted">
-                  {lessonCounts.data?.newPublished
-                    ? `${lessonCounts.data.newPublished} new lesson${lessonCounts.data.newPublished === 1 ? '' : 's'}`
-                    : 'No new lessons'}
-                </span>
-                {Boolean(lessonCounts.data?.pendingApproval) && (
-                  <span className="mt-0.5 block text-xs font-medium text-caution">
-                    {lessonCounts.data?.pendingApproval} pending approval
-                  </span>
-                )}
-              </>
+        <div className="flex w-full flex-col gap-3 lg:w-auto">
+          <div className="flex items-center gap-2 self-end font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse" aria-hidden="true" />
+            As of {timeLabel}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row lg:[&>a]:w-[280px]">
+            {canViewMyWorkspace && (
+              <DashboardShortcutCard
+                href="#my-workspace"
+                ariaLabel="Open My Workspace"
+                icon="assignedActions"
+                title="My Workspace"
+              >
+                <span className="block truncate text-xs text-muted">Reports, actions and more</span>
+              </DashboardShortcutCard>
             )}
-          </DashboardShortcutCard>
-          {canViewMyWorkspace && (
+
             <DashboardShortcutCard
-              href="#my-workspace"
-              ariaLabel="Open My Workspace"
-              icon="assignedActions"
-              title="My Workspace"
+              href="#lessons-learned"
+              ariaLabel="Open Lessons Learned"
+              icon="knowledge"
+              title="Lessons Learned"
+              indicator={Boolean(lessonCounts.data?.newPublished)}
             >
-              <span className="block truncate text-xs text-muted">Reports, actions and more</span>
+              {lessonCounts.isPending ? (
+                <Skeleton className="mt-1 h-4 w-24" />
+              ) : (
+                <>
+                  <span className="block truncate text-xs text-muted">
+                    {lessonCounts.data?.newPublished
+                      ? `${lessonCounts.data.newPublished} new lesson${lessonCounts.data.newPublished === 1 ? '' : 's'}`
+                      : 'No new lessons'}
+                  </span>
+                  {Boolean(lessonCounts.data?.pendingApproval) && (
+                    <span className="mt-0.5 block text-xs font-medium text-caution">
+                      {lessonCounts.data?.pendingApproval} pending approval
+                    </span>
+                  )}
+                </>
+              )}
             </DashboardShortcutCard>
-          )}
+          </div>
         </div>
       </div>
 

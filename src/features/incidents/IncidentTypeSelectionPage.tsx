@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, ChevronDown, ShieldCheck } from 'lucide-react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { Alert, Badge, Button, Card, DetailList, EmptyState, Icon, PageHeader, Skeleton, buttonVariants } from '../../components/ui'
@@ -66,6 +67,7 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
   const [selectedEnvironmentalImpact, setSelectedEnvironmentalImpact] = useState<boolean>(initialType === 'environmental_incident')
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [reportingReasonsOpen, setReportingReasonsOpen] = useState(false)
+  const [showOptions, setShowOptions] = useState(false)
   const draft = useIncident(supabase, draftId || null)
   const [configuredCategories, setConfiguredCategories] = useState<string[]>([])
   const [offlineDrafts, setOfflineDrafts] = useState<AnonymousDraftQueueItem[]>([])
@@ -221,13 +223,26 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
 
   if (isFormOpen && selectedType) {
     return (
-      <IncidentReportForm
-        supabase={supabase}
-        reportType={selectedType}
-        initialTitle={selectedTitle}
-        initialCategory={selectedCategory}
-        initialEnvironmentalImpact={selectedEnvironmentalImpact}
-      />
+      <div className="grid gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => {
+            if (window.confirm('Go back? Any details you have not saved may be lost.')) setIsFormOpen(false)
+          }}
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Back
+        </Button>
+        <IncidentReportForm
+          supabase={supabase}
+          reportType={selectedType}
+          initialTitle={selectedTitle}
+          initialCategory={selectedCategory}
+          initialEnvironmentalImpact={selectedEnvironmentalImpact}
+        />
+      </div>
     )
   }
 
@@ -235,26 +250,61 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
 
   return (
     <div className="grid gap-5 pb-24 lg:pb-0">
+            {showOptions && (
+        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setShowOptions(false)}>
+          <ArrowLeft size={15} aria-hidden="true" /> Back
+        </Button>
+      )}
       <PageHeader
         eyebrow="Report incident"
         title="What would you like to report?"
-        description={
-          <>
-            <button
-              type="button"
-              className={`group flex min-h-11 w-full max-w-2xl cursor-pointer items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-foreground transition-colors duration-150 motion-reduce:transition-none active:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 sm:hover:border-brand/25 sm:hover:bg-brand/5 ${reportingReasonsOpen ? 'border-brand/30 bg-brand/10' : 'border-line/70 bg-surface-soft sm:border-transparent sm:bg-transparent'}`}
-              aria-expanded={reportingReasonsOpen}
-              aria-controls="incident-reporting-reasons"
-              onClick={() => setReportingReasonsOpen((open) => !open)}
-            >
-              <span>Reporting helps us fix problems and keep everyone safe. This is not about blame.</span>
-              <span className={`workspace-account-chevron mt-0.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:translate-x-0 motion-reduce:transition-none${reportingReasonsOpen ? ' open' : ''}`} aria-hidden="true">
-                <Icon name="chevronRight" size={14} />
-              </span>
-            </button>
+                description={
+          showOptions ? (
             <span className="block">Select the report type or a quick field event. Each selection pre-fills the report.</span>
-          </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`group mb-3 flex w-full max-w-2xl cursor-pointer items-start gap-3 rounded-card border p-4 text-left transition-colors hover:border-brand/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${reportingReasonsOpen ? 'border-brand bg-brand/5' : 'border-line bg-surface'}`}
+                aria-expanded={reportingReasonsOpen}
+                aria-controls="incident-reporting-reasons"
+                onClick={() => setReportingReasonsOpen((open) => !open)}
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
+                  <ShieldCheck size={20} aria-hidden="true" />
+                </span>
+                <span className="grid min-w-0 gap-1">
+                  <span className="text-base font-semibold text-foreground">Reporting Keeps Everyone Safe</span>
+                  <span className="text-sm text-muted">It helps us fix problems. This is not about blame.</span>
+                  <span className="mt-1 flex items-center gap-1 text-sm font-semibold text-brand">
+                    {reportingReasonsOpen ? 'Hide details' : 'Tap to learn more'}
+                    <ChevronDown size={16} className={`transition-transform ${reportingReasonsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setReportingReasonsOpen(false); setShowOptions(true) }}
+                className="group flex w-full max-w-2xl cursor-pointer items-center gap-3 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-brand/60 hover:bg-brand/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
+                  <Icon name="reportIncident" size={20} />
+                </span>
+                <span className="grid min-w-0 flex-1 gap-1">
+                  <span className="text-base font-semibold text-foreground">Proceed To Make A Report</span>
+                  <span className="text-sm text-muted">Choose a report type and fill in the details.</span>
+                </span>
+                <ArrowRight size={18} className="shrink-0 text-brand transition-trasnsform group-hover:translate-x-1" aria-hidden="true" />
+              </button>
+            </>
+          )
         }
+
+
+
+
+
         actions={<a href="#my-reports" className={buttonVariants({ variant: 'outline', size: 'sm' })}>My reports</a>}
       />
 
@@ -273,7 +323,7 @@ export function IncidentTypeSelectionPage({ role, supabase, draftId, reportTypes
         </Card>
       )}
 
-      <div className={reportingReasonsOpen ? 'hidden' : 'contents'}>
+      <div className={reportingReasonsOpen || !showOptions ? 'hidden' : 'contents'}>
         {offlineError && <Alert tone="danger">{offlineError}</Alert>}
         {offlineDrafts.length > 0 && (
           <Card className="p-5 shadow-none">
