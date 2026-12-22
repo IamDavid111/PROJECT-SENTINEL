@@ -6,8 +6,16 @@ import { EmptyState } from '../../components/ui/empty-state'
 import { SegmentedControl } from '../../components/ui/segmented-control'
 import type { DashboardComparisonPoint, DashboardDistributionPoint, DashboardTrendPoint } from './types'
 
+
 const chartColors = ['#12a94f', '#f97316', '#3b82f6', '#8b5cf6', '#f59e0b', '#64748b']
+const severityColors: Record<string, string> = {
+  critical: '#dc2626', // red
+  high: '#f97316',     // orange
+  medium: '#eab308',   // yellow
+  low: '#12a94f',      // green
+}
 const tick = { fill: 'var(--color-muted)', fontSize: 11 }
+
 
 function truncateLabel(value: string, max = 16) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value
@@ -50,17 +58,19 @@ export function IncidentSeverityChart({ data }: { data: DashboardDistributionPoi
   return (
     <ChartCard title="Severity" description="Effective severity, actual or potential" className="dashboard-card-hover h-full">
       {data.length ? (
-        <ResponsiveContainer width="100%" height={280}>
+        <ResponsiveContainer width="100%" height={320}>
           <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" innerRadius={50} outerRadius={76} paddingAngle={2} stroke="var(--color-surface)">
-              {data.map((entry, index) => <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />)}
+            <Pie data={data} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="90%" paddingAngle={2} stroke="var(--color-surface)">
+              {data.map((entry) => (
+                <Cell key={entry.name} fill={severityColors[entry.name.toLowerCase()] ?? '#64748b'} />
+              ))}
             </Pie>
             <Tooltip contentStyle={tooltipStyle} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Legend wrapperStyle={{ fontSize: 13 }} />
           </PieChart>
         </ResponsiveContainer>
       ) : (
-        <ChartEmpty className="h-[280px]" message="No severity data" detail="Severity distribution will appear when incidents are recorded." />
+        <ChartEmpty className="h-[320px]" message="No severity data" detail="Severity distribution will appear when incidents are recorded." />
       )}
     </ChartCard>
   )
