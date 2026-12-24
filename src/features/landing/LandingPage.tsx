@@ -6,12 +6,14 @@ import { BrandedBackground } from '../../components/brand/BrandedBackground'
 import { Icon, IconButton, buttonVariants } from '../../components/ui'
 import type { IconName } from '../../lib/icons'
 import { cn } from '../../lib/utils'
+import { TeamSection } from './TeamSection'
 
 const NAV = [
   { label: 'Platform', href: '#platform' },
   { label: 'Industries', href: '#industries' },
   { label: 'Outcomes', href: '#outcomes' },
   { label: 'Product', href: '#product' },
+  { label: 'Team', href: '#team' },
 ]
 
 const METRICS = [
@@ -293,6 +295,8 @@ export function LandingPage({ isDarkMode, onToggleTheme }: { isDarkMode: boolean
             </div>
           </div>
         </section>
+
+        <TeamSection />
 
         <section className="bg-surface py-16">
           <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
